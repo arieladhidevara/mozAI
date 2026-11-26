@@ -44,6 +44,50 @@ window.runCutInteractionChecks=async function(){
     at('pointerdown',210,60,{pointerType:'touch',pointerId:99});at('pointerdown',210,150,{pointerType:'touch',pointerId:100});at('pointermove',210,220,{pointerType:'touch',pointerId:100});at('pointerup',210,340,{pointerType:'touch',pointerId:100});
     assert(!fixture.group.mergedInto&&cut.isCutting(),'Second touch changed the active cut');at('pointercancel',210,60,{pointerType:'touch',pointerId:99});
     checks.push('Released mouse movement and a different touch pointer cannot accidentally complete a cut');
+    fixture=setup();
+    const {group}=fixture,paint=window.MosaicPaint;
+    const red=await paint.paint(group,'#c52b2b'),blue=await paint.duplicate(group);
+    await paint.paint(group,'#285bd1');
+    await paint.adjust(group,35,75);
+    // Shape metadata and a transformed, adjusted option must also stay clipped.
+    state.patches.get(red).geometryObjectMask=fixture.mask;
+    const transformed=state.patches.get(blue),b=transformed.bbox;
+    transformed.corners=[{x:b.x,y:b.y},{x:b.x+b.w,y:b.y},{x:b.x+b.w,y:b.y+b.h},{x:b.x,y:b.y+b.h}];
+    core.invalidateDisplayedMask(transformed);
+    core.renderGroups();
+    assert(state.patches.get(red).maskOffset,'Fixture must exercise compact option masks');
+    const looks=new Map();
+    for(const id of [red,blue]){await core.chooseGroupOption(group,id);looks.set(id,core.composeApprovedCanvas().toDataURL())}
+    core.selectGroupMask(group);core.selectTool('cut');click(210,60);click(210,340);
+    const source=state.sources.get(state.patches.get(red).sourceId),pixels=source.canvas,ensure=window.MosaicDiskCache.ensure;
+    let restored=false;source.canvas=null;
+    window.MosaicDiskCache.ensure=async(target,field)=>{
+      if(target!==source)return ensure(target,field);
+      await Promise.resolve();target.canvas=pixels;restored=true;
+    };
+    try{await cut.endCut()}finally{window.MosaicDiskCache.ensure=ensure}
+    assert(restored,'Cut did not restore an inactive option from disk');verify(fixture);
+    const children=state.groups.filter(g=>g.cutParentId===group.id);
+    const pieceMasks=new Map(children.map(child=>[child.id,core.groupMask(child)]));
+    for(const child of children){
+      assert(child.patchIds.length===2,'Cut discarded or added an option');
+      assert(state.patches.get(child.active).cutFromPatchId===blue,'Cut did not preserve the active option');
+    }
+    for(const oldId of [red,blue]){
+      for(const child of children){
+        const patch=child.patchIds.map(id=>state.patches.get(id)).find(p=>p.cutFromPatchId===oldId);
+        assert(patch.paintColor===state.patches.get(oldId).paintColor,'Cut lost the option paint color');
+        await core.chooseGroupOption(child,patch.id);
+        const rgba=m=>m.getContext('2d').getImageData(0,0,500,400).data;
+        const actual=rgba(core.displayedPatchMask(patch)),piece=rgba(pieceMasks.get(child.id));
+        for(let i=3;i<actual.length;i+=4)assert(!actual[i]||piece[i],'An option escaped its cut piece');
+      }
+      assert(core.composeApprovedCanvas().toDataURL()===looks.get(oldId),'Inherited options changed the original appearance or position');
+    }
+    const first=children[0],second=children[1],secondSource=state.patches.get(second.active).sourceId;
+    await paint.paint(first,'#31b14b');
+    assert(state.patches.get(second.active).sourceId===secondSource,'Painting one child changed the sibling option');
+    checks.push('Every compact Paint option survives on both cut children with matching pixels, adjustments and independent editing');
     return {passed:checks.length,checks};
   }finally{cut.cancelCut();Element.prototype.setPointerCapture=capture}
 };

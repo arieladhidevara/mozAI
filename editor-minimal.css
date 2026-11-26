@@ -273,6 +273,8 @@
 #quickPromptMorePanel .object-color-controls label{display:grid;gap:4px;margin:0;font-size:10px;color:#d6cedd}
 .object-color-controls .color-slider-heading{display:flex;justify-content:space-between;gap:5px}.object-color-controls output{color:#a99db5;font-variant-numeric:tabular-nums}
 #quickPromptMorePanel .object-color-controls input{min-width:0;width:100%;height:16px;margin:0;padding:0;accent-color:#c592ee;cursor:ew-resize}
+#quickPromptMorePanel .object-paint-color[hidden]{display:none!important}
+#quickPromptMorePanel .object-color-controls input[type="color"]{height:30px;padding:2px;cursor:pointer;border:1px solid #ffffff24;border-radius:6px;background:transparent}
 .paint-hover-overlay{position:absolute;pointer-events:none!important;opacity:.25;z-index:8;image-rendering:auto}
 
 .paint-hover-overlay[hidden]{display:none!important}

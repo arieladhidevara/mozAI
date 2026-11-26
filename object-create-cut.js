@@ -93,7 +93,7 @@ function releaseCut(p,pointerId=0){
   if(dragging)cut();else paintStroke();
 }
 function stopCut(){path.hidden=true;path.removeAttribute('d');startPoint.style.display='none';stroke=null;}
-function cut(){
+async function cut(){
   if(!stroke)return;
   const job=stroke;stopCut();
   if(state.selectionGeneration!==job.generation||state.master!==job.master){core.toast('Scene changed during Cut.');return;}
@@ -104,6 +104,20 @@ function cut(){
       Math.max(3,Math.round(3/Math.max(.5,state.zoom))));
     pieces=parts.parts.map(raster);
   }catch(error){core.toast(error.message);return;}
+  // Inactive options can have their pixels evicted to disk. Restore them
+  // before copying transformed options or committing either child.
+  const active=group.active,optionIds=[...group.patchIds];
+  try{
+    for(const id of optionIds){
+      const patch=state.patches.get(id),source=state.sources.get(patch?.sourceId);
+      if(!source)throw Error('An option image is missing. Restore it before using Cut.');
+      if(!source.canvas)await window.MosaicDiskCache.ensure(source,'canvas');
+    }
+  }catch(error){core.toast(error.message);return;}
+  if(state.selectionGeneration!==job.generation||state.master!==job.master||group.active!==active||
+    group.mergedInto||group.objectRemoved||optionIds.join('/')!==group.patchIds.join('/')){
+    core.toast('Object changed during Cut. Select it and try again.');return;
+  }
   const sourceSnapshot=clone(core.composeApprovedCanvas());
   const names=['A','B'],newGroups=[];
   for(let k=0;k<2;k++){
@@ -123,17 +137,20 @@ function cut(){
       const previous=state.patches.get(oldId);if(!previous)continue;
       const visible=core.displayedPatchMask(previous);
       const clipped=clone(visible),x=clipped.getContext('2d');x.globalCompositeOperation='destination-in';x.drawImage(mask,0,0);
-      if(!core.exactMaskBoundingBox(clipped))continue;
       let sourceId=previous.sourceId;
       if(previous.corners?.length){
-        const source=core.renderedPatchLayer(previous);sourceId=core.uid('cut_source');
+        const source=core.renderedPatchLayer({...previous,colorAdjustment:null});sourceId=core.uid('cut_source');
         state.sources.set(sourceId,{id:sourceId,name:'Transformed option before Cut',canvas:clone(source)});
       }
       const paths=core.maskPathsFromRaster(clipped),id=core.uid('cut_option');
-      const patch={...previous,id,groupId:child.id,sourceId,mask:clipped,corners:null,
-        bbox:core.exactMaskBoundingBox(clipped),maskPaths:paths,maskPoints:paths.flat(),
+      const patch={...previous,id,groupId:child.id,sourceId,mask:clipped,maskOffset:null,corners:null,
+        bbox:core.exactMaskBoundingBox(clipped)||core.exactMaskBoundingBox(mask),maskPaths:paths,maskPoints:paths.flat(),
         objectId:child.id,objectMapObjectKey:child.objectMapObjectKey,
         cutFromPatchId:oldId,editMode:'cut',objectBehind:[...(child.objectBehind||[])]};
+      // Child masks are already in scene coordinates. Parent shape/resize
+      // metadata must never restore the uncut silhouette or its old offset.
+      for(const key of ['maskGeometryId','geometryObjectMask','geometryPreviousMask','geometryRevealedMask',
+        'localShapeOrigin','createdResize','request','generationRecord'])delete patch[key];
       state.patches.set(id,patch);child.patchIds.push(id);
       if(oldId===group.active)active=id;
     }

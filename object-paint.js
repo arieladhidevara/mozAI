@@ -8,6 +8,10 @@ const controls=document.createElement('div');controls.className='object-color-co
 controls.innerHTML='<label><span class="color-slider-heading">Hue <output id="objectHueValue">0°</output></span><input id="objectHue" type="range" min="-180" max="180" step="1" value="0" aria-label="Object hue"></label><label><span class="color-slider-heading">Saturation <output id="objectSaturationValue">100%</output></span><input id="objectSaturation" type="range" min="0" max="200" step="1" value="100" aria-label="Object saturation"></label>';
 document.getElementById('quickPromptMorePanel').prepend(controls);
 const hue=document.getElementById('objectHue'),saturation=document.getElementById('objectSaturation');
+const colorControl=document.createElement('label');colorControl.className='object-paint-color';colorControl.hidden=true;
+colorControl.innerHTML='<span class="color-slider-heading">Color <output id="objectPaintColorValue"></output></span><input id="objectPaintColor" type="color" aria-label="Selected option paint color">';
+controls.prepend(colorControl);
+const optionColor=document.getElementById('objectPaintColor');
 const resizeButton=document.createElement('button');resizeButton.type='button';resizeButton.id='createdResizeBtn';resizeButton.className='btn btn-quiet compact';resizeButton.textContent='Resize';resizeButton.hidden=true;
 document.getElementById('quickPromptMorePanel').append(resizeButton);
 resizeButton.addEventListener('click',()=>core.startCreatedResize(selectedGroup()?.id));
@@ -77,7 +81,7 @@ async function duplicate(group){
     commit(group,patch,source,before);core.toast('Option copied. Paint it or add a prompt.');return patch.id;
   }catch(error){core.toast(error.message);return false}finally{pending=false}
 }
-async function paint(group,color=picker.value){
+async function paint(group,color=picker.value,{gestureKey=null,adjustment=false}={}){
   if(pending)return false;pending=true;
   try{
     const prepared=await prepare(group),before=window.MosaicReconstruction.snapshot({pinActiveSources:true});
@@ -98,7 +102,8 @@ async function paint(group,color=picker.value){
     const id=prepared.active||core.uid('patch'),patch={...prepared.patch,id,groupId:group.id,sourceId:source.id,
       name:prepared.active?(prepared.patch.name||'Paint '+color):'Paint '+color,manualName:true,paintColor:color,localOption:true};
     delete patch.colorAdjustment;
-    clearHover();commit(group,patch,source,before);core.toast('Paint applied to this option.');return id;
+    clearHover();commit(group,patch,source,before,{gestureKey,adjustment});
+    if(!adjustment)core.toast('Paint applied to this option.');return id;
   }catch(error){core.toast(error.message);return false}finally{pending=false}
 }
 function paintAt(point){
@@ -124,7 +129,13 @@ function syncControls(group=selectedGroup()){
   controls.hidden=!available(group)||Boolean(state.objectSelectionParts?.length>1);
   resizeButton.hidden=!isCreatedGroup(group)||!state.patches.get(group?.active)||!available(group)||Boolean(state.objectSelectionParts?.length>1);
   resizeButton.disabled=Boolean(state.patches.get(group?.active)?.localCutoutRemoval);
-  const value=state.patches.get(group?.active)?.colorAdjustment||{hue:0,saturation:100};
+  const patch=state.patches.get(group?.active);
+  colorControl.hidden=!patch?.paintColor;
+  if(patch?.paintColor){
+    optionColor.value=patch.paintColor;
+    document.getElementById('objectPaintColorValue').textContent=optionColor.value.toUpperCase();
+  }
+  const value=patch?.colorAdjustment||{hue:0,saturation:100};
   if(queuedAdjustment?.group!==group){hue.value=value.hue;saturation.value=value.saturation}
   document.getElementById('objectHueValue').textContent=hue.value+'°';
   document.getElementById('objectSaturationValue').textContent=saturation.value+'%';
@@ -132,7 +143,7 @@ function syncControls(group=selectedGroup()){
 function queueAdjustment(){
   const group=selectedGroup();if(!group)return;
   gesture??=core.uid('color_gesture');
-  queuedAdjustment={group,hue:Number(hue.value),saturation:Number(saturation.value),gestureKey:gesture};
+  queuedAdjustment={group,patchId:group.active,hue:Number(hue.value),saturation:Number(saturation.value),gestureKey:gesture};
   document.getElementById('objectHueValue').textContent=hue.value+'°';
   document.getElementById('objectSaturationValue').textContent=saturation.value+'%';
   if(!adjustmentFrame)adjustmentFrame=requestAnimationFrame(()=>{adjustmentFrame=0;void drainAdjustments()});
@@ -142,8 +153,12 @@ async function drainAdjustments(){
   try{
     while(queuedAdjustment){
       const next=queuedAdjustment;queuedAdjustment=null;
-      if(selectedGroup()!==next.group)continue;
-      await adjust(next.group,next.hue,next.saturation,next.gestureKey);
+      if(selectedGroup()!==next.group||next.group.active!==next.patchId)continue;
+      if(next.color){
+        const patch=state.patches.get(next.patchId);
+        if(patch?.paintColor&&(patch.paintColor!==next.color||patch.colorAdjustment))
+          await paint(next.group,next.color,{gestureKey:next.gestureKey,adjustment:true});
+      }else await adjust(next.group,next.hue,next.saturation,next.gestureKey);
     }
   }finally{adjustmentRunning=false}
 }
@@ -153,6 +168,17 @@ for(const input of [hue,saturation]){
   input.addEventListener('change',()=>{queueAdjustment();gesture=null});
   input.addEventListener('pointercancel',()=>{gesture=null});
 }
+function queuePaintColor(){
+  const group=selectedGroup();if(!state.patches.get(group?.active)?.paintColor)return;
+  gesture??=core.uid('color_gesture');
+  queuedAdjustment={group,patchId:group.active,color:optionColor.value,gestureKey:gesture};
+  document.getElementById('objectPaintColorValue').textContent=optionColor.value.toUpperCase();
+  if(!adjustmentFrame)adjustmentFrame=requestAnimationFrame(()=>{adjustmentFrame=0;void drainAdjustments()});
+}
+optionColor.addEventListener('pointerdown',()=>{gesture=core.uid('color_gesture')});
+optionColor.addEventListener('input',queuePaintColor);
+optionColor.addEventListener('change',()=>{queuePaintColor();gesture=null});
+optionColor.addEventListener('pointercancel',()=>{gesture=null});
 function clearHover(){
   if(hoverFrame)cancelAnimationFrame(hoverFrame);hoverFrame=0;
   hover.hidden=true;hoverTarget=null;hoverCrop=null;lastHoverPoint=null;

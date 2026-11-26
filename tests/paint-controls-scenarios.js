@@ -69,6 +69,25 @@ window.runPaintControlsChecks=async function(){
     await paint.paint(object,'#b53939');
     const repainted=sample(core.composeApprovedCanvas(),150,160);
     assert(!state.patches.get(second).colorAdjustment&&repainted[0]>repainted[1]*2,'Paint used the old Hue/Saturation instead of the selected color');
+    const color=document.getElementById('objectPaintColor'),colorRow=color.closest('label');
+    assert(!colorRow.hidden&&color.value==='#b53939','Paint option did not expose its current color');
+    const paintHistory=state.undo.length,otherRGB=sample(core.composeApprovedCanvas(),330,120).join();
+    color.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerId:91}));
+    for(const value of ['#24a34b','#285bd1']){
+      color.value=value;color.dispatchEvent(new Event('input',{bubbles:true}));
+      await wait(()=>state.patches.get(second)?.paintColor===value);
+    }
+    color.dispatchEvent(new Event('change',{bubbles:true}));await pause(70);
+    const recolored=sample(core.composeApprovedCanvas(),150,160);
+    assert(recolored[2]>recolored[0]*2,'Color picker did not repaint the active option');
+    assert(state.undo.length===paintHistory+1,'Color picker drag made multiple Undo steps');
+    assert(sample(core.composeApprovedCanvas(),125,120).join()===sample(base,125,120).join(),'Color picker painted a mask hole');
+    assert(sample(core.composeApprovedCanvas(),330,120).join()===otherRGB,'Color picker changed another object');
+    await core.chooseGroupOption(object,first,{showPrompt:true});assert(colorRow.hidden,'Unpainted option shows a paint color');
+    await core.chooseGroupOption(object,second,{showPrompt:true});assert(!colorRow.hidden&&color.value==='#285bd1','Paint color was not restored on option selection');
+    document.getElementById('undoBtn').click();object=state.groups.find(g=>g.id===objectId);
+    assert(state.patches.get(second).paintColor==='#b53939','One Undo did not restore the color before the picker drag');
+    checks.push('Paint options show a live color picker, retain mask holes and sibling pixels, and undo the whole color gesture');
     document.getElementById('undoBtn').click();object=state.groups.find(g=>g.id===objectId);
     assert(state.patches.get(second).colorAdjustment?.saturation===0,'Undo Paint lost the earlier adjustment');
     core.selectGroupMask(object);core.showQuickPrompt(null,true,false);window.MosaicMobile?.openAI();
