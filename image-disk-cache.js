@@ -1,6 +1,7 @@
-/* mozAI disk-backed image working set.
- * Lossless PNG assets stay in browser IndexedDB; only active images remain
- * decoded. No remote service, credentials, or cross-device sync.
+/* mozAI durable working-project assets.
+ * IndexedDB holds lossless project PNGs; decoded canvases/textures are the
+ * disposable cache. Portable .moz snapshots embed all referenced PNGs.
+ * Each live workspace owns its assets, independent of account/recovery TTL.
  */
 (() => {
   'use strict';
@@ -8,7 +9,9 @@
   const premium = window.MosaicPremium;
   if (!core || !premium) return;
 
-  const DB = 'mozai-disk-assets-v1';
+  // Separate durable assets from the legacy disposable cache database.
+  const DB = 'mozai-project-assets-v2';
+  const workspaceId = crypto.randomUUID();
   const STORE = 'images';
   const MAX_BYTES = 750 * 1024 * 1024;
   const IDLE_DELAY = 15000;
@@ -23,7 +26,6 @@
   let bytes = 0;
   let cacheAvailable = true;
   let initialized = false;
-  let ownerAtStart = null;
   let notice = '';
   const recentlyUsed = new WeakMap();
   // Canvas restored from a PNG is unchanged until callers replace the canvas.
@@ -37,10 +39,8 @@
   const hasCanvas = value => !!value && typeof value.toBlob === 'function' &&
     Number.isFinite(value.width) && Number.isFinite(value.height);
   const marker = field => field + 'DiskKey';
-  const owner = () => {
-    const user = window.MosaicAccount?.current?.();
-    return user?.id ? 'user:' + user.id : 'guest';
-  };
+  const belongs = record => record?.workspaceId === workspaceId;
+  const validAsset = record => belongs(record) && !!record.blob;
   const archive = () => premium.exportProjectState?.() || {};
   const history = () => {
     const nodes = [], seen = new Set();
@@ -131,29 +131,33 @@
   async function offload(target,field,{check=()=>false,onEvict=()=>{}}={}) {
     const canvas=target?.[field];
     if(!hasCanvas(canvas) || check() || !cacheAvailable || blocked) return false;
-    const epoch=projectEpoch, account=owner();
+    const epoch=projectEpoch;
     const prior=hydratedCanvas.get(target)?.[field];
     const known=savedCanvasKeys.get(canvas);
-    const sharedKey=prior?.canvas===canvas&&prior.owner===account?prior.key:
-      known?.owner===account?known.key:null;
-    if(sharedKey){
-      if(check()||blocked)return false;
-      target[marker(field)]=sharedKey;
-      target[field]=null;
-      delete hydratedCanvas.get(target)?.[field];
-      onEvict();
-      return true;
-    }
+    const sharedKey=prior?.canvas===canvas?prior.key:known?.key;
+    const stillCurrent=()=>!check() && target[field]===canvas &&
+      epoch===projectEpoch && !blocked;
     try {
+      // A stale pointer is not a backup. Verify the durable PNG exists before
+      // releasing the last decoded copy; if missing, write a replacement.
+      if(sharedKey && validAsset(await read(sharedKey))){
+        if(!stillCurrent())return false;
+        target[marker(field)]=sharedKey;
+        target[field]=null;
+        delete hydratedCanvas.get(target)?.[field];
+        onEvict();
+        return true;
+      }
+      if(!stillCurrent())return false;
       const blob=await toBlob(canvas);
-      if(check() || target[field]!==canvas || epoch!==projectEpoch || account!==owner() || blocked) return false;
-      if(bytes + blob.size > MAX_BYTES) { throttle('Disk image budget reached; kept remaining assets in RAM.');return false; }
-      const id=account+':'+crypto.randomUUID();
-      await write({id,owner:account,blob,size:blob.size,createdAt:Date.now()});
+      if(!stillCurrent()) return false;
+      if(bytes + blob.size > MAX_BYTES) { throttle('Working-project image budget reached; kept remaining assets in RAM.');return false; }
+      const id=workspaceId+':'+crypto.randomUUID();
+      await write({id,workspaceId,blob,size:blob.size,createdAt:Date.now()});
       bytes+=blob.size;
       // Do not change the live graph until the lossless file has been persisted.
-      if(check() || target[field]!==canvas || epoch!==projectEpoch || account!==owner() || blocked) return false;
-      savedCanvasKeys.set(canvas,{key:id,owner:account});
+      if(!stillCurrent()) return false;
+      savedCanvasKeys.set(canvas,{key:id});
       target[marker(field)]=id;
       target[field]=null;
       delete hydratedCanvas.get(target)?.[field];
@@ -172,20 +176,20 @@
       return target[field];
     }
     const key=target[marker(field)];
-    if(!key) throw Error('This image is not available in memory or disk cache.');
+    if(!key) throw Error('This image has no working-project asset.');
     const record=await read(key);
-    if(!record?.blob || record.owner!==owner())
-      throw Error('Image cache is unavailable. Restore a saved .moz project.');
-    // Reuse the same decoded pixels for all Options with a shared disk key.
+    if(!validAsset(record))
+      throw Error('A working-project image is missing. Open an intact .moz backup.');
+    // Reuse the same decoded pixels for all Options with a shared asset key.
     const reused=hydratedKeys.get(key)?.deref?.();
     const canvas=reused||await decode(record.blob);
     if(typeof WeakRef==='function')hydratedKeys.set(key,new WeakRef(canvas));
-    savedCanvasKeys.set(canvas,{key,owner:owner()});
+    savedCanvasKeys.set(canvas,{key});
     // A newer image may have arrived while the disk version was decoding.
     if(!hasCanvas(target[field])){
       target[field]=canvas;
       const history=hydratedCanvas.get(target)||{};
-      history[field]={canvas,key,owner:owner()};
+      history[field]={canvas,key};
       hydratedCanvas.set(target,history);
     }
     recentlyUsed.set(target,Date.now());
@@ -223,8 +227,8 @@
     for(const item of registry) {
       if(item.data !== null || !item.diskKey) continue;
       const record=await read(item.diskKey);
-      if(!record?.blob || record.owner!==owner())
-        throw Error('Missing archived image. Keep a downloaded .moz backup.');
+      if(!validAsset(record))
+        throw Error('A working-project image is missing; cannot create a complete .moz backup.');
       item.data=await dataURI(record.blob);
       delete item.diskKey;
     }
@@ -290,23 +294,26 @@
     timer=setTimeout(()=>{timer=null;void sweep();},delay);
   }
   function pause() {blocked++; return ()=>{blocked=Math.max(0,blocked-1);schedule();};}
-  async function clearOwner(account=owner()) {
+  // Only call after explicitly discarding this live workspace. Never clear
+  // by account: other tabs can have unsaved Options in their own workspaces.
+  async function clearWorkspace() {
+    blocked++;
     projectEpoch++;
-    // Never reuse a disk pointer after deletion or across signed-in users.
-    savedCanvasKeys=new WeakMap();hydratedCanvas=new WeakMap();hydratedKeys.clear();
     clearTimeout(timer);timer=null;
-    if(sweeping)await sweeping;
-    const records=await list();
-    for(const record of records)
-      if(record.owner===account) {await remove(record.id);bytes=Math.max(0,bytes-record.size);}
+    try {
+      if(sweeping)await sweeping;
+      const records=await list();
+      for(const record of records)
+        if(belongs(record)) {await remove(record.id);bytes=Math.max(0,bytes-record.size);}
+      savedCanvasKeys=new WeakMap();hydratedCanvas=new WeakMap();hydratedKeys.clear();
+    } finally {blocked=Math.max(0,blocked-1);}
   }
   const stats=()=>({ready:initialized,bytes,maxBytes:MAX_BYTES,available:cacheAvailable});
 
   async function init() {
     try {
-      ownerAtStart=owner();
       const records=await list();
-      bytes=records.reduce((sum,entry)=>sum+(Number(entry.size)||0),0);
+      bytes=records.filter(belongs).reduce((sum,entry)=>sum+(Number(entry.size)||0),0);
       initialized=true;
       schedule();
     } catch(error) {
@@ -315,7 +322,7 @@
     }
   }
   window.MosaicDiskCache={ensure,hydrateArchive,fillRegistry,pause,sweep,schedule,
-    clearOwner,stats};
+    clearWorkspace,stats};
   window.addEventListener('mosaic:projectloaded',()=>{projectEpoch++;schedule();});
   window.addEventListener('mosaic:projectreset',()=>{projectEpoch++;schedule();});
   document.addEventListener('pointerup',()=>schedule(),{passive:true});

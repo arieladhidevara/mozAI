@@ -45,6 +45,13 @@ function createCodec(){
         result[key]=val==null&&typeof diskKey==='string'&&diskKey.length
           ?offloadedImage(diskKey):pack(val,depth+1);
       }
+      // Older state copies can contain a DiskKey without an explicit null
+      // image field. Preserve that asset too, instead of silently dropping it.
+      for(const [key,val] of Object.entries(value)){
+        if(!key.endsWith('DiskKey')||typeof val!=='string'||!val.length)continue;
+        const field=key.slice(0,-7);
+        if(!Object.hasOwn(result,field))result[field]=offloadedImage(val);
+      }
       return result;
     }
     return null;
@@ -135,6 +142,8 @@ async function buildProjectData(){
     const packedPremium=codec.pack(premium.exportProjectState());
     const queue=await encodeQueue(codec.pack);
     await window.MosaicDiskCache?.fillRegistry?.(codec.registry);
+    if(codec.registry.some(entry=>typeof entry.data!=='string'||entry.diskKey))
+      throw Error('Cannot save an incomplete project: a referenced image is missing.');
     return {
     format:MAGIC,version:VERSION,createdAt:new Date().toISOString(),
     analytics:{projectId:await window.MosaicAccount?.projectId().catch(()=>null)||null},

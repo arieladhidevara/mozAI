@@ -214,8 +214,8 @@
     try {
       if (inFlight) await inFlight;
       await remove(owner || ownerKey());
-      // New Project clears both the recoverable snapshot and evicted image blobs.
-      await window.MosaicDiskCache?.clearOwner?.(owner || ownerKey());
+      // Discard only this tab's working assets; other tabs may still use theirs.
+      await window.MosaicDiskCache?.clearWorkspace?.();
       location.reload();
     } catch (error) {
       stopping = false;
@@ -232,7 +232,7 @@
       let record = await read(owner);
       if (record && (!record.expiresAt || record.expiresAt <= Date.now())) {
         await remove(owner);
-        await window.MosaicDiskCache?.clearOwner?.(owner);
+        // Recovery expiration must never delete a live workspace's assets.
         record = null;
       }
       // Absence of recovery in one tab must not delete an active tab's disk assets.

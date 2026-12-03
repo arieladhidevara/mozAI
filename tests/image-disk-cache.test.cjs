@@ -11,8 +11,10 @@ function canvas(width=32,height=24){
   return {width,height,toBlob(cb){cb(new Blob([Uint8Array.from([137,80,78,71,13,10,26,10])],{type:'image/png'}));},
     getContext(){return {drawImage(){}};}};
 }
-function harness({user={id:'sample'},archived=null}={}){
-  const images = new Map(), callbacks = new Map(), notices = [];
+let harnessNumber=0;
+function harness({user={id:'sample'},archived=null,storage=new Map()}={}){
+  const images = storage, callbacks = new Map(), notices = [];
+  const prefix=++harnessNumber;
   let created=false,sequence=0,clockOffset=0;
   const state={master:canvas(),reference:canvas(),busy:false,
     sources:new Map(),groups:[],patches:new Map(),pendingSourceId:null,
@@ -65,7 +67,7 @@ function harness({user={id:'sample'},archived=null}={}){
     window:win,document,indexedDB,
     console:{warn(...args){notices.push(args.join(' '));}},
     createImageBitmap:async()=>({width:32,height:24,close(){}}),
-    crypto:{randomUUID:()=>String(++sequence)},
+    crypto:{randomUUID:()=>prefix+':'+(++sequence)},
     FileReader:class {
       readAsDataURL(blob){
         this.result='data:image/png;base64,'+Buffer.from([137,80,78,71]).toString('base64');
@@ -80,6 +82,7 @@ function harness({user={id:'sample'},archived=null}={}){
   vm.runInNewContext(source,context,{filename:'image-disk-cache.js'});
   return {
     state,premium,images,notices,api:win.MosaicDiskCache,
+    setUser(next){user=next;},
     advance(ms){clockOffset+=ms;},
     async ready(){for(let i=0;i<50;i++)await Promise.resolve();},
     async tick(){
@@ -152,7 +155,7 @@ test('archived graph images and masks can be evicted then losslessly rehydrated'
   assert.ok(node.sources.get('old-image').canvas);
 });
 
-test('offline PNG registry can be embedded into portable .moz and New Project clears only its user assets',async()=>{
+test('offline PNG registry can be embedded into portable .moz and New Project clears only its workspace assets',async()=>{
   const h=harness();
   h.state.sources.set('older',{id:'older',canvas:canvas()});
   await h.ready();
@@ -162,8 +165,52 @@ test('offline PNG registry can be embedded into portable .moz and New Project cl
   await h.api.fillRegistry(registry);
   assert.match(registry[0].data,/^data:image\/png;base64,/);
   assert.equal(Object.hasOwn(registry[0],'diskKey'),false);
-  await h.api.clearOwner('user:sample');
+  await h.api.clearWorkspace();
   assert.equal(h.images.size,0);
+});
+
+test('discarding a second tab cannot delete first-tab Options for the same account',async()=>{
+  const storage=new Map();
+  const a=harness({storage}),b=harness({storage});
+  a.state.sources.set('a',{canvas:canvas()});
+  b.state.sources.set('b',{canvas:canvas()});
+  await a.ready();await b.ready();
+  await a.api.sweep();await b.api.sweep();
+  const first=a.state.sources.get('a'), second=b.state.sources.get('b');
+  assert.equal(first.canvas,null);assert.equal(second.canvas,null);
+  assert.notEqual(first.canvasDiskKey,second.canvasDiskKey);
+  await b.api.clearWorkspace();
+  assert.ok(storage.has(first.canvasDiskKey));
+  assert.equal(storage.has(second.canvasDiskKey),false);
+  assert.ok(await a.api.ensure(first,'canvas'));
+});
+
+test('signing in within the same workspace preserves offloaded Options',async()=>{
+  const h=harness({user:null});
+  h.state.sources.set('old',{canvas:canvas()});
+  await h.ready();await h.api.sweep();
+  const item=h.state.sources.get('old');
+  assert.equal(item.canvas,null);
+  h.setUser({id:'sample'});
+  assert.ok(await h.api.ensure(item,'canvas'));
+  const registry=[{id:0,data:null,diskKey:item.canvasDiskKey}];
+  await h.api.fillRegistry(registry);
+  assert.match(registry[0].data,/^data:image\/png;base64,/);
+});
+
+test('a missing previously saved PNG is rewritten before re-evicting its live canvas',async()=>{
+  const h=harness();
+  h.state.sources.set('old',{canvas:canvas()});
+  await h.ready();await h.api.sweep();
+  const item=h.state.sources.get('old');
+  await h.api.ensure(item,'canvas');
+  const stale=item.canvasDiskKey;
+  h.images.delete(stale);
+  h.advance(12000);await h.api.sweep();
+  assert.equal(item.canvas,null);
+  assert.notEqual(item.canvasDiskKey,stale);
+  assert.ok(h.images.has(item.canvasDiskKey));
+  assert.ok(await h.api.ensure(item,'canvas'));
 });
 
 test('portable .moz snapshot embeds an evicted source once and strips transient cache keys',async()=>{
@@ -178,7 +225,7 @@ test('portable .moz snapshot embeds an evicted source once and strips transient 
   fakeCanvas.toDataURL=()=> 'data:image/png;base64,iVBORw0KGgo=';
   const state={
     master:fakeCanvas,reference:fakeCanvas,sources:new Map([
-      ['old',{id:'old',name:'Older Option',canvas:null,canvasDiskKey:'disk-asset-one'}]
+      ['old',{id:'old',name:'Older Option',canvasDiskKey:'disk-asset-one'}]
     ]),
     patches:new Map(),groups:[],queue:[]
   };
