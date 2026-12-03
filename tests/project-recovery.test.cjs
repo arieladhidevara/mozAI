@@ -10,7 +10,7 @@ function mockBrowser(storage = new Map(), user = null) {
   const state = {master:null,reference:null,patches:new Map(),busy:false};
   const timers = new Map();
   const nodes = new Map();
-  const counters = {loaded:0,reloaded:0,written:0,confirmations:0,filePickers:0};
+  const counters = {loaded:0,reloaded:0,written:0,confirmations:0,filePickers:0,assetClears:0};
   let nextTimer = 0;
   let confirmResult = true;
   let created = false;
@@ -74,6 +74,8 @@ function mockBrowser(storage = new Map(), user = null) {
       }
     },
     MosaicAccount:{ready:async()=>{},current:()=>user},
+    MosaicDiskCache:{async clearWorkspace(){counters.assetClears++;},
+      async clearOwner(){throw Error('Unsafe account-wide cleanup');}},
     MosaicSourceEditor:{isEditing:()=>false},
     confirm(){counters.confirmations++;return confirmResult;},
     addEventListener(){}
@@ -144,6 +146,7 @@ test('autosaves to browser disk and waits for explicit Load project before resto
   await expired.settle();
   assert.equal(expired.counters.loaded,0);
   assert.equal(storage.has('guest'),false);
+  assert.equal(expired.counters.assetClears,0);
 });
 
 test('Load project can choose a file without restoring or deleting the previous session', async () => {
@@ -190,6 +193,7 @@ test('New Project warns for unsaved recovery and clears the old snapshot only on
   await browser.window.MosaicRecovery.newProject();
   assert.equal(storage.has('guest'),false);
   assert.equal(browser.counters.reloaded,1);
+  assert.equal(browser.counters.assetClears,1);
 });
 
 test('recovery entries are scoped by signed-in account', async () => {
