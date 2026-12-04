@@ -142,3 +142,26 @@ test('Original object-map waiter resumes after the first mapping is prepared',as
   await request;
   assert.equal(resolved,true);
 });
+
+test('Harmonize sends the current active pixels and rejects an in-place paint during generation',async()=>{
+  const master=image(),snapshot=image(),source={canvas:null},group={id:'wall',active:'paint',patchIds:['paint']};
+  const state={master,reference:master,selectionGeneration:1,groups:[group],patches:new Map([['paint',{sourceId:'painted'}]]),sources:new Map([['painted',source]])};
+  let version=1,applied=0,encoded=null,loaded=0;
+  const button={disabled:false},ctx=vm.createContext({
+    state,core:{groupChoiceVersion:()=>version},$ :()=>button,
+    toast(){},message(){},clearReferenceFiles(){},getReferenceFiles:()=>[],prepareReferenceImages:async()=>[],
+    beginAIProgress:()=>({update(){},done(){},fail(error){throw Error(error)}}),
+    currentComposite:()=>{assert.equal(source.canvas,snapshot);return snapshot},
+    encodeRequest:(prompt,patch,frame)=>{encoded=frame;return {regions:[{prompt:'Old color'}]}},
+    fromGeneratedJPEG:async()=>snapshot,premium:{},
+    window:{MosaicDiskCache:{ensure:async(s)=>{loaded++;s.canvas=snapshot}},
+      MosaicAuth:{ensure:async()=>true,request:async(path,payload)=>{
+        assert.equal(path,'/api/ai/harmonize');assert.equal(payload.regions.length,0);
+        version++;return {image:'mock'};
+      }},MosaicSceneVersions:{apply:async()=>{applied++;return {objectCount:1}}}}
+  });
+  vm.runInContext(section(premium,'async function harmonizeWithAI(','function getMasterVersions()'),ctx);
+  await ctx.harmonizeWithAI('Refine lighting');
+  assert.equal(loaded,1);assert.equal(encoded,snapshot);assert.equal(applied,0);
+  assert.equal(group.active,'paint');assert.equal(button.disabled,false);
+});
