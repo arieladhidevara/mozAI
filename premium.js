@@ -1226,21 +1226,37 @@ async function harmonizeWithAI(prompt){
   const baseAtRequest=state.master;
   const referenceAtRequest=state.reference;
   const generationAtRequest=state.selectionGeneration;
-  const choices=state.groups.map(g=>[g.id,g.active,g.patchIds.length]);
+  const choices=state.groups.map(g=>[g.id,g.active,g.patchIds.length,core.groupChoiceVersion(g)]);
+  const compositionChanged=()=>state.selectionGeneration!==generationAtRequest||state.master!==baseAtRequest
+    ||state.reference!==referenceAtRequest||state.groups.length!==choices.length
+    ||choices.some(([id,active,length,version])=>{
+      const g=state.groups.find(g=>g.id===id);
+      return !g||g.active!==active||g.patchIds.length!==length||core.groupChoiceVersion(g)!==version;
+    });
   let finalImage;
   try{
     progress.update(16,'Preparing reference images…');
     const references=await prepareReferenceImages(getReferenceFiles('harmonize'));
+    // Active Options may have been compacted to disk. Never send an incomplete frame.
+    for(const g of state.groups){
+      if(!g.active||g.objectMapBatch||g.mergedInto||g.cutArchived||g.reconstructionHidden)continue;
+      const patch=state.patches.get(g.active);
+      if(patch?.localCutoutRemoval||patch?.createCleanupPending)continue;
+      const source=patch&&state.sources.get(patch.sourceId);
+      if(!source)throw Error('An active Option image is missing. Restore it before Harmonize.');
+      if(!source.canvas)await window.MosaicDiskCache.ensure(source,'canvas');
+      if(!source.canvas)throw Error('An active Option image could not be loaded.');
+    }
+    if(compositionChanged())throw Error('The composition changed while preparing Harmonize. Try again.');
+    const snapshot=currentComposite();
+    const payload=encodeRequest(prompt,null,snapshot,references);
+    // Old region prompts can contradict the manually painted or adjusted active pixels.
+    payload.regions=[];
     progress.update(30,'OpenAI is harmonizing the current composition…');
-    const answer=await window.MosaicAuth.request('/api/ai/harmonize',encodeRequest(prompt,null,null,references));
+    const answer=await window.MosaicAuth.request('/api/ai/harmonize',payload);
     progress.update(82,'Decoding harmonized result…');
     finalImage=await fromGeneratedJPEG(answer.image);
-    if(state.selectionGeneration!==generationAtRequest||state.master!==baseAtRequest
-      ||state.reference!==referenceAtRequest
-      ||choices.some(([id,active,length])=>{
-        const g=state.groups.find(g=>g.id===id);
-        return !g||g.active!==active||g.patchIds.length!==length;
-      })||state.groups.length!==choices.length){
+    if(compositionChanged()){
       progress.done('Project changed during generation; existing Options were kept.');
       toast('Harmonize finished but the project changed. Generate again for the latest design.');
       return;
