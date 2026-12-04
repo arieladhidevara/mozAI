@@ -31,9 +31,12 @@ test('image generation request contract',async t=>{
       assert.equal(sent.output_format,'jpeg');assert.equal(sent.output_compression,100);assert.equal(sent.n,1);
       assert.deepEqual(Object.keys(sent).sort(),['images','mask','model','n','output_compression','output_format','prompt','quality','size']);
     });
-    await t.test(`Harmonize ${quality} always includes Base`,async()=>{
-      await generate(request({base,quality,preserveOriginalGeometry:false}),false);
-      assert.equal(sent.quality,quality);assert.deepEqual(sent.images,[{image_url:collage},{image_url:base}]);
+    await t.test(`Harmonize ${quality} sends only the current composition`,async()=>{
+      await generate(request({base,quality,preserveOriginalGeometry:false,projectPrompt:'Use brown wood',regions:[{color:'#ff0000',prompt:'Brown wall'}]}),false);
+      assert.equal(sent.quality,quality);assert.deepEqual(sent.images,[{image_url:collage}]);
+      assert.match(sent.prompt,/CURRENT VISIBLE COMPOSITION/);
+      assert.match(sent.prompt,/painted colors, hue, saturation/);
+      assert.doesNotMatch(sent.prompt,/Brown wall|Use brown wood|Image 2 is the aligned original Base/);
       assert.equal(sent.mask,undefined);assert.equal(sent.model,'gpt-image-2.6-sunburst');
     });
     await t.test(`Initial Master stays High when requested quality is ${quality}`,async()=>{
@@ -55,6 +58,12 @@ test('image generation request contract',async t=>{
     assert.match(sent.prompt,/Image 1 is the sole authority for geometry/);
     assert.match(sent.prompt,/MATERIAL AND STYLE REFERENCES ONLY/);
     assert.match(sent.prompt,/Base always wins/);
+  });
+  await t.test('Harmonize optional references cannot override current choices by default',async()=>{
+    const reference=image(384,384);
+    await generate(request({references:[reference]}),false);
+    assert.deepEqual(sent.images,[{image_url:collage},{image_url:reference}]);
+    assert.match(sent.prompt,/current composition always wins unless the TASK explicitly requests/);
   });
   await t.test('composition chat sends latest collage, Base, markup and style references in order',async()=>{
     const markup=image(256,256),reference=image(384,384);
