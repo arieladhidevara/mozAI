@@ -145,3 +145,17 @@ test('workspace state and option revision ownership remain independent',async()=
   registry.invalidate(group);assert.notEqual(registry.ticket(group),old);
   assert.equal(registry.version(group),1);assert.equal(registry.version(other),0);
 });
+
+test('generation reconciliation exposes only owned metadata and never invents billing status',async t=>{
+  const dir=await fsp.mkdtemp(path.join(os.tmpdir(),'mozai-status-'));t.after(()=>fsp.rm(dir,{recursive:true,force:true}));
+  const store=require('../lib/data-store').createStore(path.join(dir,'data.json'));
+  const actor={id:randomUUID(),auth:'development',environment:'development',role:'user'};
+  const project=await store.createProject(actor),requestId=randomUUID();
+  const input={projectId:project.id,requestId,operation:'edit',model:'test',quality:'medium',preserveOriginalGeometry:true};
+  const row=await store.startGeneration(actor,input);
+  assert.equal((await store.generationStatus(actor,input)).status,'pending');
+  await store.finishGeneration(actor,row.id,{status:'failed',error_code:'PROVIDER_TIMEOUT_UNCERTAIN'});
+  const status=await store.generationStatus(actor,input);
+  assert.equal(status.status,'uncertain');assert.equal(status.billingKnown,false);assert.equal(status.imageRetained,false);
+  await assert.rejects(store.generationStatus({...actor,id:randomUUID()},input),/Project access denied/);
+});
