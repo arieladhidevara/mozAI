@@ -32,6 +32,8 @@
   let timer = null;
   let inFlight = null;
   let owner = null;
+  let workspaceOwner = null;
+  const recoveryTab=globalThis.crypto?.randomUUID?.()||null;
   let lastErrorNotice = '';
 
   const hasProject = () => Boolean(core.state.reference || core.state.master);
@@ -93,7 +95,7 @@
   }
 
   async function flush() {
-    if (!ready || stopping || !hasProject() || !pendingSave) return;
+    if (!ready || stopping || !hasProject() || !pendingSave || (workspaceOwner&&workspaceOwner!==ownerKey())) return;
     if (inFlight) return inFlight;
     if (working()) { schedule(10000); return; }
     const wait = MIN_WRITE_GAP_MS - (Date.now() - lastWriteAt);
@@ -101,6 +103,8 @@
     const snapshotRevision = revision;
     const snapshotOwner = owner;
     const snapshotSaved = manuallySaved;
+    const snapshotProject=core.state.reference||core.state.master;
+    if(!workspaceOwner)workspaceOwner=snapshotOwner;
     inFlight = (async () => {
       const diagnostic=window.MozAIPerformance?.start();
       try {
@@ -110,9 +114,9 @@
         if(store){
           try{
             project=await projects.buildProjectData({binary:true});
-            if(stopping||snapshotOwner!==ownerKey())return;
+            if(stopping||snapshotOwner!==ownerKey()||snapshotProject!==(core.state.reference||core.state.master))return;
             now=Date.now();
-            await store.save(snapshotOwner,project.localProjectId,project,{updatedAt:now,expiresAt:now+TTL_MS,
+            await store.save(snapshotOwner,project.localProjectId+(recoveryTab?':'+recoveryTab:''),project,{projectId:project.localProjectId,updatedAt:now,expiresAt:now+TTL_MS,
               name:project.ui?.projectName||'',saved:snapshotSaved});
             incremental=true;
             // Cleanup only after the replacement recovery was committed.
@@ -121,13 +125,14 @@
         }
         if(!incremental){
           project=await projects.buildProjectData();
-          if(stopping||snapshotOwner!==ownerKey())return;
+          if(stopping||snapshotOwner!==ownerKey()||snapshotProject!==(core.state.reference||core.state.master))return;
           const blob=new Blob([JSON.stringify(project)],{type:'application/json'});
           if(blob.size>MAX_SNAPSHOT_BYTES)throw Error('Recovery exceeds 500 MB. Use Save Project to keep a permanent copy.');
           now=Date.now();
           await write(snapshotOwner,{blob,updatedAt:now,expiresAt:now+TTL_MS,
             name:project.ui?.projectName||'',saved:snapshotSaved,version:1});
         }
+        if(snapshotOwner!==ownerKey()||snapshotProject!==(core.state.reference||core.state.master))return;
         lastWriteAt = now;
         persistedRevision = snapshotRevision;
         pendingSave = revision !== snapshotRevision || manuallySaved !== snapshotSaved;
@@ -162,6 +167,7 @@
   }
 
   function markLoaded() {
+    workspaceOwner=ownerKey();
     pendingRecovery = null;
     if (!ready || stopping) return;
     manuallySaved = true;
@@ -201,6 +207,7 @@
       const file = new File([blob], 'temporary-recovery.moz', {type:blob.type||'application/json'});
       const restored = await projects.loadProjectFile(file, {recovery: true});
       if (restored) {
+        workspaceOwner=ownerKey();
         pendingRecovery = null;
         manuallySaved = Boolean(record.saved);
         dirty = !manuallySaved;
@@ -237,7 +244,7 @@
       if (inFlight) await inFlight;
       await remove(owner || ownerKey());
       if(window.MozAIRecoveryStore){
-        const id=core.state.localProjectId||pendingRecovery?.id;
+        const id=core.state.localProjectId?(core.state.localProjectId+(recoveryTab?':'+recoveryTab:'')):pendingRecovery?.id;
         await window.MozAIRecoveryStore.remove(owner||ownerKey(),id);
         void window.MozAIRecoveryStore.collect(owner||ownerKey()).catch(()=>{});
       }
@@ -296,6 +303,7 @@
       window.addEventListener?.('mosaic:account',()=>{
         const next=ownerKey();if(next===owner)return;
         owner=next;pendingRecovery=null;lastWriteAt=0;
+        if(hasProject()&&workspaceOwner&&workspaceOwner!==next){pendingSave=false;setStatus('Account changed · Save project manually or start a new project');return;}
         if(hasProject())markChanged();
       });
       document.addEventListener('visibilitychange', () => {
@@ -304,7 +312,7 @@
       setInterval(() => {
         if (pendingSave) void flush();
       }, AUTOSAVE_MS);
-      if (hasProject() && !lastWriteAt) markChanged();
+      if (hasProject() && !lastWriteAt){workspaceOwner=ownerKey();markChanged();}
     }
   }
 
