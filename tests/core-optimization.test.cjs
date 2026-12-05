@@ -90,3 +90,35 @@ test('reference-only Base handles cannot cross project, user, key or expiration'
   assert.equal(verifyHandle(req,token,reference.expires+1),null);
   assert.equal(verifyHandle(req,token.replace('.1024.','.2048.')),null);
 });
+
+test('semantic context cache coalesces exact inputs but isolates changes and failures',async()=>{
+  const {create}=require('../semantic-context-cache');let clock=0,calls=0;
+  const c=create({now:()=>clock,ttl:100}),input={image:'exact',prompt:'wood',selectedObjects:['chair']};
+  const load=async()=>{calls++;return {confidence:.95,targetObject:'chair'};};
+  await Promise.all([c.resolve('project1',input,load),c.resolve('project1',input,load)]);
+  assert.equal(calls,1);
+  await c.resolve('project1',{...input,prompt:'metal'},load);
+  await c.resolve('project2',input,load);assert.equal(calls,3);
+  clock=101;await c.resolve('project1',input,load);assert.equal(calls,4);
+  await assert.rejects(c.resolve('project3',input,async()=>{throw Error('offline')}),/offline/);
+  await c.resolve('project3',input,load);assert.equal(calls,5);
+  c.clear();assert.equal(c.stats().entries,0);
+});
+test('versioned key rotation keeps legacy and previous encrypted envelopes readable',async()=>{
+  const vault=require('../lib/credential-store');
+  const keys=['MOSAIC_KEY_ENCRYPTION_SECRET','MOSAIC_KEY_ENCRYPTION_RING','MOSAIC_KEY_ENCRYPTION_ACTIVE'];
+  const previous=Object.fromEntries(keys.map(k=>[k,process.env[k]]));
+  const a={id:randomUUID(),environment:'preview',auth:'supabase'},key='sk-test-versioned-credential';
+  try{
+    process.env.MOSAIC_KEY_ENCRYPTION_SECRET='ab'.repeat(32);
+    delete process.env.MOSAIC_KEY_ENCRYPTION_RING;delete process.env.MOSAIC_KEY_ENCRYPTION_ACTIVE;
+    const legacy=await vault.seal(a,key);
+    process.env.MOSAIC_KEY_ENCRYPTION_RING=JSON.stringify({old:'cd'.repeat(32),next:'ef'.repeat(32)});
+    process.env.MOSAIC_KEY_ENCRYPTION_ACTIVE='old';
+    const old=await vault.seal(a,key);assert.match(old,/^v2\.old\./);
+    process.env.MOSAIC_KEY_ENCRYPTION_ACTIVE='next';
+    const next=await vault.seal(a,key);assert.match(next,/^v2\.next\./);
+    for(const envelope of [legacy,old,next])assert.equal(await vault.unseal(a,envelope),key);
+    await assert.rejects(vault.unseal({...a,id:randomUUID()},old),/cannot be decrypted/);
+  }finally{for(const k of keys){if(previous[k]===undefined)delete process.env[k];else process.env[k]=previous[k];}}
+});
