@@ -223,13 +223,14 @@
       if(source) await ensure(source,'canvas');
     }
   }
-  async function fillRegistry(registry) {
+  async function fillRegistry(registry,{binary=false}={}) {
     for(const item of registry) {
       if(item.data !== null || !item.diskKey) continue;
       const record=await read(item.diskKey);
       if(!validAsset(record))
         throw Error('A working-project image is missing; cannot create a complete .moz backup.');
-      item.data=await dataURI(record.blob);
+      if(binary)item.blob=record.blob;
+      else item.data=await dataURI(record.blob);
       delete item.diskKey;
     }
   }
