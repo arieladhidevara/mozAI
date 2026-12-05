@@ -82,82 +82,100 @@ async function apply(image,{type='ai-edit',prompt='',onStatus=()=>{},onProgress=
     window.MosaicObjectMap?.hydrate?.();
     groups=state.groups.filter(isVisible);
   }
+  // Prepare every crop and mask before touching the live option graph.
+  let fallbackMask=null;
   if(!groups.length){
-    // A reversible full-image Option when no Object Map has been prepared.
-    const mask=makeCanvas(canvas.width,canvas.height),ctx=mask.getContext('2d');
+    fallbackMask=makeCanvas(canvas.width,canvas.height);
+    const ctx=fallbackMask.getContext('2d');
     ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);
-    const scene=core.newGroup(mask,'Scene');
-    scene.name='Entire image';scene.objectName='Entire image';
-    groups=[scene];
   }
-  const snapshots=groups.map(group=>({group,mask:originalMask(group),choice:group.active}));
-  // The original Object Map is immutable during ordinary AI Edit and
-  // Harmonize. No SAM 3 calls here: every Option keeps its original mask.
+  const snapshots=groups.length?groups.map(group=>({group,mask:originalMask(group),choice:group.active,
+    choiceVersion:core.groupChoiceVersion?.(group),ids:[...group.patchIds]})):
+    [{group:null,mask:fallbackMask,choice:null,ids:[]}];
   onStatus('Checking key edges while keeping the original masks…');
   if(generation!==state.selectionGeneration||previous!==state.master)
     throw Error('The working project changed while the image was generated.');
   const kind=type==='harmonize'?'harmonize':'ai-edit';
   const number=(state.sceneVersionCounters?.[kind]||0)+1;
   const category=(kind==='harmonize'?'Harmonize ':'AI Edit ')+number;
-  state.sceneVersionCounters??={harmonize:0,'ai-edit':0};
-  state.sceneVersionCounters[kind]=number;
-  // The generated image already belongs to this request. Use it directly
-  // as the live Master; do not create a second full scene for history.
-  const fullImage=image;
-  const records=[];
-  for(const [index,{group,mask,choice}] of snapshots.entries()){
-    // Large canvas/mask processing otherwise occupies the UI thread for
-    // many consecutive objects and makes the Assistant appear frozen.
+  const fullImage=image,prepared=[];
+  for(const [index,{group,mask,ids}] of snapshots.entries()){
     if(index%2===0&&typeof requestAnimationFrame==='function')await new Promise(resolve=>requestAnimationFrame(resolve));
+    if(generation!==state.selectionGeneration||previous!==state.master)
+      throw Error('The working project changed while the image was being split.');
     const bounds=core.exactMaskBoundingBox(mask);
     if(!bounds)continue;
     const paths=core.maskPathsFromRaster(mask);
-    // This is an actual original-appearance Option, not a full-size history
-    // snapshot. Crop it to its own Object ID exactly once.
-    if(!group.patchIds.some(id=>state.patches.get(id)?.isOriginalMaster)){
-      const oldId=core.uid('scene_before'),oldSourceId=core.uid('scene_before_crop');
-      state.sources.set(oldSourceId,{id:oldSourceId,name:'Original · '+group.name,
-        ...core.compactOptionSource(before,bounds,24),revealComplete:true});
-      state.patches.set(oldId,{id:oldId,groupId:group.id,sourceId:oldSourceId,mask,
-        bbox:bounds,maskPaths:paths,maskPoints:paths.flat(),
-        name:'Original appearance',manualName:true,isOriginalMaster:true,versionCategory:'Original'});
-      group.patchIds.unshift(oldId);
-      core.shareMaterialOptionMask(state.patches.get(oldId),group);
-    }
-    // Apply at most one small perspective correction from long matching image
-    // lines. Uncertain correspondence leaves RGB and the original mask alone.
+    const original=ids.some(id=>state.patches.get(id)?.isOriginalMaster)?null:core.compactOptionSource(before,bounds,24);
     let aligned={image:fullImage,aligned:false,status:'locked-mask'};
     try{
-      // Complex scenes can have many objects. Reduce sampling resolution
-      // rather than silently disabling alignment when the map is dense.
       aligned=alignGeneratedToLockedMask({before,generated:fullImage,lockedMask:mask,makeCanvas,
         maxDimension:snapshots.length>100?160:320});
     }catch(error){console.warn('[mozAI:mask-fit]',error);}
-    // Persist only this object's RGB crop. Aligned full-frame images exist
-    // during processing, not in the Sources map or the .moz save.
-    const optionSourceId=core.uid('scene_option_source');
-    state.sources.set(optionSourceId,{id:optionSourceId,name:category+' · '+group.name,
-      ...core.compactOptionSource(aligned.image,bounds,24),revealComplete:true,
-      maskAlignment:aligned.status});
-    const patchId=core.uid('scene_option');
-    state.patches.set(patchId,{id:patchId,groupId:group.id,sourceId:optionSourceId,mask,
-      bbox:bounds,maskPaths:paths,maskPoints:paths.flat(),
-      name:category,versionCategory:category,sceneVersion:category,sceneType:kind,
-      manualName:true,createdFromFullImage:true,isMasterVersion:kind==='harmonize',
-      objectId:group.objectId||group.id,objectLabel:group.objectLabel||group.objectName||group.name,
-      segmentationStatus:'locked-original',maskAlignmentStatus:aligned.status,
-      segmentationConfidence:0,prompt});
-    group.patchIds.push(patchId);
-    core.shareMaterialOptionMask(state.patches.get(patchId),group);
-    group.hasHarmonizedMaster=true;
-    if(!preserveEditing||!state.selectionTargetPatchId)group.active=patchId;
-    core.refreshGroupFootprint(group);
-    records.push({groupId:group.id,patchId,matched:Boolean(aligned.aligned),alignment:aligned.status});
-    onProgress(93+Math.round((index+1)/snapshots.length*6),'Saving object '+(index+1)+' of '+snapshots.length+'…');
+    const crop=core.compactOptionSource(aligned.image,bounds,24);
+    prepared.push({group,mask,bounds,paths,original,crop,alignment:aligned.status,matched:Boolean(aligned.aligned)});
+    onProgress(93+Math.round((index+1)/snapshots.length*5),'Preparing object '+(index+1)+' of '+snapshots.length+'…');
+  }
+  // Reject a stale scene before committing any new Options. No awaits occur
+  // during the commit, so another UI action cannot observe a partial graph.
+  const liveGroups=state.groups.filter(isVisible);
+  if(generation!==state.selectionGeneration||previous!==state.master||
+     liveGroups.length!==groups.length||liveGroups.some((g,i)=>g!==groups[i])||
+     snapshots.some(({group,choice,choiceVersion,ids})=>group&&(group.active!==choice||
+       core.groupChoiceVersion?.(group)!==choiceVersion||
+       group.patchIds.length!==ids.length||group.patchIds.some((id,i)=>id!==ids[i]))))
+    throw Error('The scene changed while the image was being split. Existing Options were preserved.');
+  const records=[],addedSources=[],addedPatches=[],groupBackups=new Map();
+  let createdGroup=null;
+  const priorCounters=state.sceneVersionCounters;
+  try{
+    for(const item of prepared){
+      let {group,mask,bounds,paths,original,crop,alignment,matched}=item;
+      if(!group){
+        group=core.newGroup(mask,'Scene');createdGroup=group;
+        group.name='Entire image';group.objectName='Entire image';
+      }
+      groupBackups.set(group,{...group,patchIds:[...group.patchIds]});
+      const add=(source,patch,prepend=false)=>{
+        state.sources.set(source.id,source);addedSources.push(source.id);
+        state.patches.set(patch.id,patch);addedPatches.push(patch.id);
+        if(prepend)group.patchIds.unshift(patch.id);else group.patchIds.push(patch.id);
+        core.shareMaterialOptionMask(patch,group);
+      };
+      if(original){
+        const oldId=core.uid('scene_before'),oldSourceId=core.uid('scene_before_crop');
+        add({id:oldSourceId,name:'Original · '+group.name,...original,revealComplete:true},
+          {id:oldId,groupId:group.id,sourceId:oldSourceId,mask,bbox:bounds,maskPaths:paths,maskPoints:paths.flat(),
+            name:'Original appearance',manualName:true,isOriginalMaster:true,versionCategory:'Original'},true);
+      }
+      const optionSourceId=core.uid('scene_option_source'),patchId=core.uid('scene_option');
+      add({id:optionSourceId,name:category+' · '+group.name,...crop,revealComplete:true,maskAlignment:alignment},
+        {id:patchId,groupId:group.id,sourceId:optionSourceId,mask,bbox:bounds,maskPaths:paths,maskPoints:paths.flat(),
+          name:category,versionCategory:category,sceneVersion:category,sceneType:kind,
+          manualName:true,createdFromFullImage:true,isMasterVersion:kind==='harmonize',
+          objectId:group.objectId||group.id,objectLabel:group.objectLabel||group.objectName||group.name,
+          segmentationStatus:'locked-original',maskAlignmentStatus:alignment,segmentationConfidence:0,prompt});
+      group.hasHarmonizedMaster=true;
+      if(!preserveEditing||!state.selectionTargetPatchId)group.active=patchId;
+      core.refreshGroupFootprint(group);
+      records.push({groupId:group.id,patchId,matched,alignment});
+    }
+    state.sceneVersionCounters={...priorCounters,[kind]:number};
+  }catch(error){
+    for(const id of addedPatches)state.patches.delete(id);
+    for(const id of addedSources)state.sources.delete(id);
+    for(const [group,backup] of groupBackups){
+      for(const key of Object.keys(group))if(!Object.hasOwn(backup,key))delete group[key];
+      Object.assign(group,backup);
+    }
+    if(createdGroup)state.groups=state.groups.filter(g=>g!==createdGroup);
+    state.sceneVersionCounters=priorCounters;
+    window.MosaicObjectMap?.invalidateHitIndex?.();
+    throw error;
   }
   // Immutable Base remains the background. Every AI Edit/Harmonize result is
   // represented by per-object RGB Options, never by replacing state.master.
-  state.objectMapLocked=Boolean(groups.length)||state.objectMapLocked;
+  state.objectMapLocked=Boolean(groups.length||createdGroup)||state.objectMapLocked;
   // Do not accumulate a separate Harmonize history; Options are the history
   // of each object's appearance, with no archived full-scene source references.
   state.sceneVersionHistory=[];
