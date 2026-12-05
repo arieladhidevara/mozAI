@@ -1201,7 +1201,9 @@ function showSelectionHighlightForPrompt(){
   state.selectionOverlayHidden=false;
   updateSelectionOutline();
 }
-function drawOverlay(){ox.clearRect(0,0,overlay.width,overlay.height);drawDraftPreview();window.MosaicPremium?.positionCanvasProgress?.();window.MosaicWorkspace?.drawOverlay();window.MosaicObjectMap?.drawSelection();
+let pendingOverlayFrame=0;
+function scheduleOverlay(){if(!pendingOverlayFrame)pendingOverlayFrame=requestAnimationFrame(()=>{pendingOverlayFrame=0;drawOverlay();});}
+function drawOverlay(){if(pendingOverlayFrame){cancelAnimationFrame(pendingOverlayFrame);pendingOverlayFrame=0;}ox.clearRect(0,0,overlay.width,overlay.height);drawDraftPreview();window.MosaicPremium?.positionCanvasProgress?.();window.MosaicWorkspace?.drawOverlay();window.MosaicObjectMap?.drawSelection();
   const pointerRect=vectorLayer('pointerRectVectors');
   if(state.pointerBoxStart&&state.pointerBoxEnd){
     const a=state.pointerBoxStart,b=state.pointerBoxEnd;
@@ -2328,7 +2330,7 @@ function pointerMove(e){
   if(state.transformDrag){moveTransform(canvasPoint(e));return}
   if(state.tool==='select'){
     const p=canvasPoint(e,false);
-    if(state.pointerBoxStart){state.pointerBoxEnd=p;drawOverlay();return;}
+    if(state.pointerBoxStart){state.pointerBoxEnd=p;scheduleOverlay();return;}
     overlay.style.cursor='default';
     window.MosaicSlimWand?.hoverAt?.(p);
     return;
@@ -2341,9 +2343,9 @@ function pointerMove(e){
   if(state.tool==='wand'){window.MosaicSlimWand?.hoverAt?.(canvasPoint(e,false));return}
   window.MosaicRegions?.onPointerMove(e);if(state.tool==='transform'||state.tool==='resize'){if(state.transformDrag){moveTransform(canvasPoint(e))}else{const patch=activeTransformPatch(),hit=patch&&(state.tool==='resize'?resizeHit(canvasPoint(e,false),patch):transformHit(canvasPoint(e,false),patch));overlay.style.cursor=hit?(hit.kind==='resize'?(hit.index%2?'nesw-resize':'nwse-resize'):hit.kind==='corner'?'crosshair':'move'):'default'}return}if(state.tool==='pan'&&state.panAnchor){$('viewport').scrollLeft=state.panAnchor.left-(e.clientX-state.panAnchor.x);$('viewport').scrollTop=state.panAnchor.top-(e.clientY-state.panAnchor.y);return}
   const p=canvasPoint(e,!['lasso','rect','ellipse'].includes(state.tool));
-  if(state.tool==='lasso'){if(state.lasso.length){if(state.drawing&&state.pointerStart&&Math.hypot(p.x-state.pointerStart.x,p.y-state.pointerStart.y)>4/state.zoom)state.dragFreehand=true;if(state.drawing&&state.dragFreehand&&Math.hypot(p.x-state.lasso.at(-1).x,p.y-state.lasso.at(-1).y)>1/state.zoom)state.lasso.push(p);state.hoverPoint=p;drawOverlay()}return}
+  if(state.tool==='lasso'){if(state.lasso.length){if(state.drawing&&state.pointerStart&&Math.hypot(p.x-state.pointerStart.x,p.y-state.pointerStart.y)>4/state.zoom)state.dragFreehand=true;if(state.drawing&&state.dragFreehand&&Math.hypot(p.x-state.lasso.at(-1).x,p.y-state.lasso.at(-1).y)>1/state.zoom)state.lasso.push(p);state.hoverPoint=p;scheduleOverlay()}return}
   if(!state.drawing)return;
-  if(state.tool==='rect'||state.tool==='ellipse'){state.shapeEnd=p;state.constrainShape=e.shiftKey;drawOverlay()}
+  if(state.tool==='rect'||state.tool==='ellipse'){state.shapeEnd=p;state.constrainShape=e.shiftKey;scheduleOverlay()}
   else if(state.tool==='reveal'||state.tool==='erase')paint(e,false)}
 function pointerUp(e){
   if(state.tool==='select'&&state.pointerBoxStart){
