@@ -1,3 +1,4 @@
+import {createWorkspaceState,createChoiceRegistry} from './workspace-state.mjs';
 import {unwarpQuadPixels,warpQuadPixels} from './geometry-mask.mjs';
 import {resizeCreatedQuad} from './object-resize.mjs';
 import {planSidebarRender} from './sidebar-render-state.mjs';
@@ -10,15 +11,7 @@ const $ = id => document.getElementById(id);
 const canvas = $('compositeCanvas'), overlay = $('overlayCanvas');
 const ctx = canvas.getContext('2d'), ox = overlay.getContext('2d');
 const MaskGeometry=window.MozMaskGeometry;
-const state = {
-  reference: null, master: null, rawBase: null, rawMaster: null, masterIsBase: false, alignmentTransforms: null, sources: new Map(), groups: [], patches: new Map(),
-  pendingSourceId: null, queue: [], editingPatchId: null, selectedPatchId: null,
-  selectionMask: null, selectionGeometry: null, boundaryCanvas: null, selectionPoints: [], selectionPaths: [], selectionTargetPatchId: null, maskVertexDrag: null, maskMoveDrag: null, maskEditOnly: false, manualAreaSelection: false, selectionMode: 'new', lasso: [], drawing: false,
-  pointerStart: null, dragFreehand: false, hoverPoint: null, shapeStart: null, shapeEnd: null,
-  tool: 'select', toolIntent:null, lastPoint: null, lastCanvasPointer: null, pendingRevealOnly: false, brushTargetId: null, before: false, zoom: 1, fitZoom: 1, busy: false,
-  undo: [], redo: [], serial: 1, panAnchor: null, transformDrag: null, draftGroupId: null, queuedGroupId: null, hoveredGroupId: null, selectionGeneration: 0, selectionOverlayHidden: false, forceNewSelectionGroup: false,
-  projectTitle:'Untitled composition',projectTitleManual:false,brushSize:36,brushIntensity:100,focusedGroupId:null,comparePosition:50,autoObjectSelect:false,featherEnabled:false,objectMap:null,objectMapSelection:null
-};
+const state = createWorkspaceState();
 const uid = name => `${name}_${state.serial++}`;
 const makeCanvas = (w,h) => {const c=document.createElement('canvas');c.width=w;c.height=h;return c};
 // Regional AI still uses a full-frame *temporary* for perspective registration,
@@ -48,8 +41,8 @@ const clamp = (v,a,b) => Math.min(b, Math.max(a,v));
 const center = b => ({x:b.x+b.w/2,y:b.y+b.h/2});
 let toastTimer;
 let quickPromptPosition=null;
-const optionChoiceVersions=new WeakMap();
-const groupChoiceVersion=group=>optionChoiceVersions.get(group)||0;
+const choiceRegistry=createChoiceRegistry();
+const groupChoiceVersion=group=>choiceRegistry.version(group);
 let activeMaskVertex=null,hoverMaskEdge=null,maskEditVersion=0;
 function toast(text){const el=$('toast');el.textContent=text;el.classList.remove('hidden');clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.add('hidden'),3400)}
 function message(s){$('canvasMessage').textContent=s}
@@ -623,16 +616,11 @@ function focusGroupInSidebar(group){
   const list=$('groupList'),section=[...list.querySelectorAll('.region-group')].find(row=>row.dataset.group===group.id);
   if(section)(section.querySelector('.group-head')||section).scrollIntoView({block:'nearest'});
 }
-const optionLoadTickets=new WeakMap();
-function recordGroupChoice(group){
-  optionChoiceVersions.set(group,groupChoiceVersion(group)+1);
-  optionLoadTickets.set(group,(optionLoadTickets.get(group)||0)+1);
-}
+function recordGroupChoice(group){choiceRegistry.invalidate(group);}
 async function chooseGroupOption(group,patchId,{showPrompt=false,showOutline=false}={}){
   if(!group||state.pendingSourceId||state.busy)return false;
   if(patchId!==null&&(!group.patchIds.includes(patchId)||!state.patches.has(patchId)))return false;
-  const ticket=(optionLoadTickets.get(group)||0)+1;
-  optionLoadTickets.set(group,ticket);
+  const ticket=choiceRegistry.begin(group);
   const patch=state.patches.get(patchId);
   if(patch?.createCleanupPending){void window.MosaicPremium?.retryCreateCleanup(patchId);return false}
   const source=patch&&state.sources.get(patch.sourceId);
@@ -645,8 +633,8 @@ async function chooseGroupOption(group,patchId,{showPrompt=false,showOutline=fal
       return false;
     }
   }
-  if(optionLoadTickets.get(group)!==ticket||!state.groups.includes(group)||state.pendingSourceId||state.busy)return false;
-  optionChoiceVersions.set(group,groupChoiceVersion(group)+1);
+  if(choiceRegistry.ticket(group)!==ticket||!state.groups.includes(group)||state.pendingSourceId||state.busy)return false;
+  choiceRegistry.record(group);
   state.editingPatchId=null;group.active=patchId;group.objectRemoved=patch?.editMode==='remove';refreshGroupFootprint(group);window.MosaicReconstruction?.sync();window.MosaicObjects?.scheduleRepair();
   selectGroupMask(group,{showOutline});
   if(showPrompt)showQuickPrompt(state.lastCanvasPointer,true,false);
