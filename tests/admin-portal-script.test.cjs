@@ -38,3 +38,5 @@ test('admin timestamps display local time with daylight saving and correct date 
  assert.match(vm.runInContext("localTime('2026-07-05T06:30:00Z','America/Los_Angeles')",context),/Jul 4, 2026.*11:30:00 PM PDT/);
  assert.equal(vm.runInContext('localTime(null)',context),'—');
 });
+
+test('directory sorting uses raw numeric values and leaves unknown costs last',()=>{const source=fs.readFileSync(path.join(__dirname,'../admin.js'),'utf8');const context=vm.createContext({window:{MosaicAccount:{current:()=>null,ready:()=>Promise.resolve(null)},addEventListener(){}},document:{getElementById:()=>({})}});new vm.Script(source).runInContext(context);assert.equal(vm.runInContext("numericOrder([{id:'a',_sort:{cost:null}},{id:'b',_sort:{cost:2}},{id:'c',_sort:{cost:10}}],'cost').map(r=>r.id).join(',')",context),'c,b,a');});

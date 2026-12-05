@@ -83,3 +83,5 @@ test('operation groups isolate concurrent masks, keep historical ambiguity visib
   assert.ok(Math.abs(avg.mask.cost-.12-.025)<1e-9);
   assert.equal(avg.project.unknown_cost_records,1);
 });
+
+test('overview includes compact project directory, scoped averages and user activity',()=>{const {analytics}=require('../lib/admin-analytics');const d='2026-12-01T00:00:00Z';const data={users:[{id:'u',email:'a@example.test',created_at:d}],projects:[{id:'p',user_id:'u',created_at:d}],generations:[{id:'g',user_id:'u',project_id:'p',created_at:d,operation:'edit',estimated_cost_usd:.1,total_tokens:100}],events:[]};const all=analytics(data);assert.equal(all.projects[0].user_email,'a@example.test');assert.equal(all.users[0].last_active_at,'2026-12-01T00:00:00.000Z');assert.equal(all.averages.project.cost,.1);assert.equal(analytics(data,{userId:'u',projectId:'p'}).averages.mask.tokens,100);});
