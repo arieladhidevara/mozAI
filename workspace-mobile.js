@@ -5,12 +5,13 @@ const $=id=>document.getElementById(id);
 const sidebar=$('inspectorPanel'),chat=$('compositionChat'),dock=chat?.parentElement;
 if(!sidebar||!chat||!dock)throw Error('Mobile workspace requires Groups and AI Edit.');
 const mobile=window.matchMedia('(max-width:850px)');
-const tabs=['groups','ai'];
+const tabs=['groups','materials','ai'];
 const nav=document.createElement('nav');
 nav.id='mobileBottomTabs';nav.className='mobile-bottom-tabs';
 nav.setAttribute('aria-label','Mobile workspace views');
 nav.innerHTML=[
   '<button type="button" data-mobile-tab="groups" aria-selected="true">▤ <span>Groups</span></button>',
+  '<button type="button" data-mobile-tab="materials" aria-selected="false">▧ <span>Materials</span></button>',
   '<button type="button" data-mobile-tab="ai" aria-selected="false">✧ <span>Assistant</span></button>'
 ].join('');
 const editPane=document.createElement('section');
@@ -21,6 +22,7 @@ let current='groups';
 function activate(next){
   if(!tabs.includes(next))return;
   current=next;sidebar.dataset.mobileTab=current;
+  if(mobile.matches)window.MosaicMaterials?.setTab(current==='materials');
   for(const button of nav.querySelectorAll('[data-mobile-tab]')){
     const selected=button.dataset.mobileTab===current;
     button.setAttribute('aria-selected',String(selected));
@@ -50,13 +52,14 @@ function updateLayout(){
   }else{
     if(chat.parentElement!==dock)dock.append(chat);
     sidebar.removeAttribute('data-mobile-tab');
+    window.MosaicMaterials?.setTab(current==='materials');
   }
 }
 mobile.addEventListener('change',updateLayout);updateLayout();
 let touch=null;
 sidebar.addEventListener('touchstart',event=>{
   if(!mobile.matches||event.touches.length!==1||
-    event.target.closest('input,textarea,select,.group-list,.region-group,.group-options,.object-category-items'))return;
+    event.target.closest('input,textarea,select,.group-list,.region-group,.group-options,.object-category-items,.materials-panel'))return;
   const t=event.touches[0];touch={x:t.clientX,y:t.clientY};
 },{passive:true});
 sidebar.addEventListener('touchend',event=>{
@@ -138,6 +141,7 @@ function restoreDesktopNodes(){
 }
 nav.innerHTML=[
   '<button type="button" data-mobile-tab="groups" aria-selected="true">▤ <span>Groups</span></button>',
+  '<button type="button" data-mobile-tab="materials" aria-selected="false">▧ <span>Materials</span></button>',
   '<button type="button" data-mobile-tab="ai" aria-selected="false">✧ <span>Assistant</span></button>'
 ].join('');
 function syncAssistantContext(){
@@ -201,7 +205,7 @@ mobile.addEventListener('change',updateVisibleHeight);
 updateVisibleHeight();
 window.MosaicMobile={activate,active:()=>current,isMobile:()=>mobile.matches,
   openTools:()=>{if(mobile.matches)$('tools')?.scrollIntoView?.({block:'nearest'})},
-  openGroups:()=>activate('groups'),openAI:()=>activate('ai'),expand:()=>{}};
+  openGroups:()=>activate('groups'),openMaterials:()=>activate('materials'),openAI:()=>activate('ai'),expand:()=>{}};
 
 const groupList=$('groupList');
 // Tapping empty space in the Management sheet clears its focus and canvas preview.

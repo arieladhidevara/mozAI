@@ -10,10 +10,13 @@ const header=read('index.html');
 const app=read('app.js');
 const auth=read('auth.js');
 
-test('mobile navigation has only Groups and Assistant, no Settings or panel expand',()=>{
-  assert.match(mobile,/const tabs=\['groups','ai'\]/);
+test('mobile navigation includes Groups, Materials and Assistant, no Settings or panel expand',()=>{
+  assert.match(mobile,/const tabs=\['groups','materials','ai'\]/);
   const nav=mobile.slice(mobile.indexOf('nav.innerHTML=[',mobile.indexOf('/* Mobile v2:')),mobile.indexOf('function syncAssistantContext()'));
-  assert.equal((nav.match(/data-mobile-tab=/g)||[]).length,2);
+  assert.equal((nav.match(/data-mobile-tab=/g)||[]).length,3);
+  assert.match(nav,/Materials/);
+  assert.match(read('materials.css'),/data-mobile-tab=materials/);
+  assert.match(mobile,/MosaicMaterials\?\.setTab/);
   assert.match(nav,/Groups/);
   assert.match(nav,/Assistant/);
   assert.doesNotMatch(nav,/Settings|selected area|mobileExpandPane/i);

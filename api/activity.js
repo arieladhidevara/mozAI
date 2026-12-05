@@ -1,6 +1,8 @@
 const {send,guard}=require('../lib/auth');
 const store=require('../lib/data-store');
 module.exports=async function(req,res){
+  const url=new URL(req.url||'/','http://localhost');
+  if(req.method==='GET'&&(req.query?._mozai_mode==='materials'||url.searchParams.get('_mozai_mode')==='materials'||url.pathname==='/api/materials'))return require('../lib/material-library-handler')(req,res);
   if(!await guard(req,res,'POST'))return;
   try{
     const body=req.body||{};
