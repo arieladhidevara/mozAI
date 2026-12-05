@@ -9,7 +9,7 @@
 .material-scroll{overflow:auto;min-height:0;flex:1}
 .material-scroll h3{font-size:11px;font-weight:650;margin:10px 0 7px}
 .material-scroll h3 a{color:inherit;opacity:.6;text-decoration:none}
-.material-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.material-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 8px;align-items:start}
 .material-tile{display:flex;flex-direction:column;min-width:0;background:var(--panel2,#20232a);border:1px solid var(--border,#333);color:inherit;border-radius:6px;padding:4px;cursor:grab;overflow:hidden;text-align:left}
 .material-tile:active{cursor:grabbing}.material-tile img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:3px;pointer-events:none;background:#7772}
 .material-tile span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;width:100%;font-size:10px;padding:4px 2px}
@@ -46,3 +46,11 @@ body.material-dragging{cursor:grabbing}
 #inspectorPanel .material-tile .material-touch-handle{pointer-events:auto!important;touch-action:none!important}
 #inspectorPanel .material-tile{touch-action:pan-y!important}
 #inspectorPanel .material-tile>span:not(.material-touch-handle){touch-action:pan-y}
+
+/* Material swatches float directly on the sidebar; the circular image itself remains draggable. */
+#inspectorPanel .material-grid .material-tile{appearance:none;-webkit-appearance:none;align-items:center;background:transparent!important;border:0!important;box-shadow:none!important;border-radius:0!important;padding:3px 5px!important;margin:0;text-align:center;overflow:visible}
+#inspectorPanel .material-grid .material-tile:hover,#inspectorPanel .material-grid .material-tile:active{background:transparent!important;box-shadow:none!important;outline:none}
+#inspectorPanel .material-grid .material-tile:focus-visible{outline:2px solid var(--accent,#a5a3ff);outline-offset:3px;border-radius:8px!important}
+#inspectorPanel .material-grid .material-tile img{display:block;width:100%;max-width:104px;aspect-ratio:1;object-fit:contain;background:transparent!important;box-shadow:none!important;border:0!important;border-radius:50%!important;clip-path:circle(50% at 50% 50%);-webkit-clip-path:circle(50% at 50% 50%)}
+#inspectorPanel .material-grid .material-tile>span:not(.material-touch-handle){padding:6px 0 0;font-size:10px;text-align:center;color:var(--muted,#aaa)}
+#inspectorPanel .material-grid .material-touch-handle{display:none!important}
