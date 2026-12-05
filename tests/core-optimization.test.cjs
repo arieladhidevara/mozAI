@@ -31,9 +31,10 @@ test('PNG preflight rejects oversized dimensions before image allocation',()=>{
   assert.throws(()=>ctx.size(png(0,20)),/dimensions/);
   assert.throws(()=>ctx.size('data:image/png;base64,AAAA'),/Corrupted/);
 });
-test('portable save uses the same size limit as open',()=>{
+test('portable save warns about oversized backups without dropping data',()=>{
   const source=read('project-file.js');
   assert.match(source,/blob\.size>MAX_PORTABLE_BYTES/);
+  assert.match(source,/Backup downloaded, but exceeds the current 300 MB reopen limit/);
   assert.match(source,/recovery\?MAX_RECOVERY_BYTES:MAX_PORTABLE_BYTES/);
 });
 test('opt-in diagnostics are bounded and ignore arbitrary metric names',()=>{
