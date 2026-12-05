@@ -1,6 +1,6 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const {normalize,imageURL}=require('../api/materials');
+const {normalize,imageURL}=require('../lib/material-library-handler');
 const host='https://acg-img.sfo3.cdn.digitaloceanspaces.com/';
 test('normalizes library images and prefers a flat color reference',()=>{
   const asset={assetId:'Wood001',title:'Wood',previews:{'512':host+'Wood001.png'},maps:{baseColor:host+'Wood001_Color.jpg'}};

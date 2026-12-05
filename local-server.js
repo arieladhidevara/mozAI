@@ -10,7 +10,7 @@ const {loopback}=require('./lib/dev-auth');
 if(process.env.MOSAIC_DEV_AUTH==='true'&&!loopback(HOST)&&HOST!=='localhost')throw Error('MOSAIC_DEV_AUTH requires a loopback-only server binding.');
 
 const apiRoutes = new Map([
-  ['/api/materials', require('./api/materials')],
+  ['/api/materials', require('./lib/material-library-handler')],
   ['/api/session', require('./api/session')],
   ['/api/credits', require('./api/credits')],
   ['/api/ai/connection', require('./api/ai/connection')],

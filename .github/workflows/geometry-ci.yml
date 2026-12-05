@@ -47,6 +47,8 @@ jobs:
       - run: node --check canvas-workspace.js
       - run: node --check transparent-corner-warp.mjs
       - run: node --check geometry-edit.js
+      - run: node --check materials.js
+      - run: node --check lib/material-library-handler.js
       - run: node --check premium.js
       - run: node --check object-aware.js
       - run: node --check lib/image-provider.js

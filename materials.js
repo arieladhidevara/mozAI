@@ -5,7 +5,7 @@ const $=id=>document.getElementById(id);
 const panel=$('materialsPanel'),viewport=$('viewport'),projectGrid=$('projectMaterialGrid'),library=$('libraryMaterialGrid');
 const api='/api/materials',mime='application/x-mozai-material';
 const imagePath=url=>api+'?image='+encodeURIComponent(url);
-let loaded=false,requestVersion=0,offset=0,searchTimer=null,drag=null,hover=null,previewImage=null,frame=0,promptTarget=null;
+let loaded=false,requestVersion=0,offset=0,searchTimer=null,drag=null,hover=null,previewImage=null,promptTarget=null;
 const preview=document.createElement('canvas');preview.id='materialHoverCanvas';preview.className='hidden';$('canvasWrap').append(preview);
 function cleanAsset(asset){
   return asset&&typeof asset.id==='string'&&typeof asset.title==='string'&&typeof asset.thumbnail==='string'&&typeof asset.reference==='string'?{id:asset.id,title:asset.title,thumbnail:asset.thumbnail,reference:asset.reference}:null;
@@ -58,7 +58,7 @@ $('materialSearch').addEventListener('input',()=>{requestVersion++;clearTimeout(
 $('materialLoadMore').addEventListener('click',()=>{const b=$('materialLoadMore');const retry=b.dataset.retry;delete b.dataset.retry;b.textContent='Load more';void load(retry?offset>0:true)});
 function clearPreview(){hover=null;preview.classList.add('hidden');if(preview.width)preview.getContext('2d').clearRect(0,0,preview.width,preview.height);}
 function setPrompt(form){if(promptTarget===form)return;promptTarget?.classList.remove('material-drop-target');promptTarget=form;promptTarget?.classList.add('material-drop-target');}
-function clearDrag(){drag=null;previewImage=null;clearPreview();setPrompt(null);if(frame)cancelAnimationFrame(frame);frame=0;}
+function clearDrag(){drag=null;previewImage=null;clearPreview();setPrompt(null);}
 function targetAt(event){
   const form=event.target.closest?.('.reference-prompt-target');
   if(form&&form.getClientRects().length)return {form};
@@ -93,12 +93,12 @@ async function materialFile(asset){
 async function onDrop(e){
   if(!drag)return;
   e.preventDefault();e.stopImmediatePropagation();
-  const asset=drag,{form,group}=targetAt(e),project=state.master,base=state.reference,choice=group&&core.groupChoiceVersion(group),active=group?.active;
+  const asset=drag,{form,group}=targetAt(e),project=state.master,base=state.reference,choice=group&&core.groupChoiceVersion(group),active=group?.active,selection=state.selectionGeneration;
   clearDrag();if(!form&&!group)return;
   try{
     const file=await materialFile(asset);
     if(state.master!==project||state.reference!==base)return;
-    if(form){if(form.isConnected&&form.getClientRects().length)form.dispatchEvent(new CustomEvent('mosaic:materialreference',{detail:{file}}));return;}
+    if(form){if(selection===state.selectionGeneration&&form.isConnected&&form.getClientRects().length)form.dispatchEvent(new CustomEvent('mosaic:materialreference',{detail:{file}}));return;}
     if(!state.groups.includes(group)||group.active!==active||core.groupChoiceVersion(group)!==choice){core.toast('Object changed; drop the material again.');return;}
     await window.MosaicPremium.applyLibraryMaterial(group,file);
   }catch(error){core.toast(error.message);}
