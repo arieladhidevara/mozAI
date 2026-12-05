@@ -88,3 +88,9 @@ test('material scale accompanies regional prompt and manual reference generation
   assert.match(js,/createRegionRequest\(withMaterialScale\(prompt,referenceFiles\)/);
   assert.match(js,/tile\/repeat the texture naturally/);
 });
+
+test('ambientCG v3 dimensions are centimeters, zero means unknown',()=>{
+  const a={id:'Wood092',thumbnailData:{url:host+'Wood092.png'},dimensions:{width:80,height:80,depth:0}};
+  assert.deepEqual(normalize([a])[0].size,{widthM:0.8,heightM:0.8});
+  assert.equal(normalize([{...a,dimensions:{width:0,height:0,depth:0}}])[0].size,undefined);
+});
