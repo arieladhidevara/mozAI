@@ -38,3 +38,5 @@
 .material-tile img{-webkit-user-drag:none;-webkit-touch-callout:none}
 body>img.material-drag-ghost{display:block!important;position:fixed!important;width:48px!important;height:48px!important;min-width:0!important;min-height:0!important;max-width:none!important;max-height:none!important;object-fit:contain!important;aspect-ratio:1!important;border-radius:50%!important;clip-path:circle(50% at 50% 50%)!important;-webkit-clip-path:circle(50% at 50% 50%)!important;background:transparent!important;border:0!important;padding:0!important;margin:0!important;box-shadow:none!important;outline:0!important;pointer-events:none!important;z-index:2147483640!important;}
 body.material-dragging{cursor:grabbing}
+
+.material-credit{display:block;font-size:10px;color:var(--muted,#aaa);text-align:center;margin:12px 0 8px;line-height:1.5}.material-credit a{color:inherit;text-decoration:underline}

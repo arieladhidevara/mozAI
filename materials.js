@@ -89,8 +89,8 @@ async function load(more){
     const data=await response.json();if(version!==requestVersion)return;
     if(!response.ok)throw Error(data.error||'Could not load materials');
     const items=(data.items||[]).map(cleanAsset).filter(Boolean);
-    library.append(...items.map(tile));offset=start+24;
-    status.textContent=library.childElementCount?'':'No materials found.';
+    library.append(...items.map(tile));offset=Number.isFinite(data.nextOffset)?data.nextOffset:start+24;
+    status.textContent=data.partial?'Some materials are temporarily unavailable.':library.childElementCount?'':'No materials found.';
     button.classList.toggle('hidden',!data.hasMore);
   }catch(error){if(version===requestVersion){status.textContent=error.message;button.textContent='Retry';button.classList.remove('hidden');button.dataset.retry='1';}}
 }

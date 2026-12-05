@@ -41,3 +41,14 @@ test('material drag uses pointer capture and a standalone circular ghost, never 
   assert.match(css,/clip-path:circle\(50% at 50% 50%\)!important/);
   assert.match(css,/background:transparent!important/);
 });
+
+test('unified catalog keeps descriptive names, matches tags, and never mixes asset IDs',()=>{
+  const {polyMatches,polyColor,combineMaterials}=require('../lib/material-library-handler');
+  const catalog={walnut_veneer:{type:1,name:'Walnut Veneer',tags:['wood'],download_count:100},oak:{type:1,name:'Oak',tags:['wood']},model:{type:2,name:'Walnut Table',tags:['wood']}};
+  const p=polyMatches(catalog,'walnut wood');
+  assert.equal(p.length,1);assert.equal(p[0].id,'ph_walnut_veneer');assert.equal(p[0].reference,null);
+  const url='https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/walnut_veneer/walnut_veneer_diff_1k.jpg';
+  assert.equal(polyColor({diff:{'1k':{jpg:{url,size:123}}}}),url);
+  assert.equal(polyColor({nor_gl:{'1k':{jpg:{url}}}}),null);
+  assert.equal(combineMaterials([{id:'Wood001',title:'Wood 001'}],p,'walnut')[0].id,'ph_walnut_veneer');
+});
