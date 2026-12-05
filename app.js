@@ -1259,6 +1259,24 @@ function patchThumbnail(patch){
   optionThumbCache.set(patch,{source:src.canvas,mask:patch.mask,signature,data});
   return data;
 }
+function projectOptionThumbnails(){
+  const result={};
+  for(const [id,patch] of state.patches){
+    // No extra full-frame rendering during a save. Only already available
+    // cutout previews are eligible for lazy import.
+    const cached=optionThumbCache.get(patch);
+    if(cached?.data&&cached.data.length<100000)result[id]=cached.data;
+  }
+  return result;
+}
+function restoreOptionThumbnails(thumbnails){
+  if(!thumbnails||typeof thumbnails!=='object')return;
+  for(const [id,patch] of state.patches){
+    const data=thumbnails[id];
+    if(typeof data==='string'&&data.length<100000&&/^data:image\/png;base64,[a-z0-9+/=]+$/i.test(data))
+      optionThumbCache.set(patch,{source:null,mask:patch.mask,signature:'',data});
+  }
+}
 function releasePatchTexture(patch){
   if(!patch)return;
   patchTextures.delete(patch);
@@ -2683,5 +2701,5 @@ viewport.addEventListener('wheel',event=>{
 },{passive:false});
 window.addEventListener('mosaic:keyconnected',()=>state.groups.forEach(autoClassifyGroup));
 window.MosaicCore = {toggleQuickMore,materialEditSnapshot,bringObjectToFront,compactPatchMask,compactAllOptionMasks,fullPatchMask,expandPatchMask,selectionBounds,ensureSelectionMask,selectionContainsPoint,groupMaskCrop,compactOptionSource,expandOptionSource,sameMaskGeometry,shareMaterialOptionMask,shareSavedOptionMasks,detachSharedOptionMask,groupContainsPoint,appendGroupSelection,newGroup,newGroupFromCrop,matchingGroup,applyWandMask,svgNode,vectorLayer,drawVectorPaths,maskPathsFromRaster,maskPathsFromCrop,state,canvas,overlay,ctx,makeCanvas,uid,setProjectTitle,toast,message,promptText,loadFileToCanvas,setMaster,continueWithBase,upgradeBaseDraft,setSourcePreview,updateSourceActions,render,composeApprovedCanvas,renderGroups,drawPatch,selectTool,setMode,clearObjectSelection,updateApplyButton,maskBoundingBox,assignGroup,resetSelection,updateSelectionOutline,trimUndo,updateMaskWithLasso,updateZoomFit,escapeHTML,categoryFromText,updateGroupCategory,optionNameFromPrompt,prepareSelectionGroup,groupMask,selectGroupMask,CATEGORIES,showQuickPrompt,hideQuickPrompt,createBlankRegion,moveOptionToGroup,displayedPatchMask,renderedPatchLayer,refreshGroupFootprint,invalidateDisplayedMask,attachGeneratedSelection,patchSelectionPaths,exactMaskBoundingBox,unwarpPatchSelection,patchControlPoints,displayedMaskPoint};
-Object.assign(window.MosaicCore,{findRegionAt,startCreatedResize,recordGroupChoice,focusGroupInSidebar,chooseGroupOption,groupChoiceVersion,toggleComparison,canCreateSelection,releaseSourceTexture,releasePatchTexture});
+Object.assign(window.MosaicCore,{projectOptionThumbnails,restoreOptionThumbnails,findRegionAt,startCreatedResize,recordGroupChoice,focusGroupInSidebar,chooseGroupOption,groupChoiceVersion,toggleComparison,canCreateSelection,releaseSourceTexture,releasePatchTexture});
 promptText();
