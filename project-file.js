@@ -180,6 +180,10 @@ async function buildProjectData({binary=false}={}){
   try {
     state.localProjectId??=globalThis.crypto?.randomUUID?.()||null;
     const codec=createCodec({binary});
+    const localProjectId=state.localProjectId;
+    const projectName=$('projectName').textContent||'Untitled composition';
+    const projectIdPromise=window.MosaicAccount?.projectId().catch(()=>null);
+    const optionThumbnails=binary?core.projectOptionThumbnails?.()||{}:null;
     const packedState=codec.pack(projectState());
     const packedPremium=codec.pack(premium.exportProjectState());
     const queue=await encodeQueue(codec.pack);
@@ -187,12 +191,12 @@ async function buildProjectData({binary=false}={}){
     await window.MosaicDiskCache?.fillRegistry?.(codec.registry,{binary});
     if(codec.registry.some(entry=>(typeof entry.data!=='string'&&!(binary&&entry.blob))||entry.diskKey))
       throw Error('Cannot save an incomplete project: a referenced image is missing.');
-    const projectId=await window.MosaicAccount?.projectId().catch(()=>null)||null;
+    const projectId=await projectIdPromise||null;
     return {
     format:MAGIC,version:VERSION,createdAt:new Date().toISOString(),
-    analytics:{projectId},localProjectId:state.localProjectId,
+    analytics:{projectId},localProjectId,
     app:'mozAI',state:packedState,premium:packedPremium,queue,
-    ui:{projectName:$('projectName').textContent||'Untitled composition',...(binary?{optionThumbnails:core.projectOptionThumbnails?.()||{}}:{})},
+    ui:{projectName,...(binary?{optionThumbnails}:{})},
       images:codec.registry
     };
   } finally {resume?.();}
@@ -303,8 +307,13 @@ async function loadProjectFile(file,{recovery=false}={}){
     const deferred=new Map(),disk=window.MosaicDiskCache;
     if(disk?.stageBlob&&window.MozAIProjectLazy){
       for(const item of window.MozAIProjectLazy.plan(data)){
+        const entry=data.images[item.imageId];
+        if(!entry.sha256)continue; // Legacy V2 uses the full decode validation path.
+        const digest=await window.MozAIArchive.checksum(entry.blob);
+        if(!digest)continue;
+        if(digest!==entry.sha256)throw Error('Project image checksum does not match.');
         try{
-          const key=await disk.stageBlob(data.images[item.imageId].blob);
+          const key=await disk.stageBlob(entry.blob);
           if(key){staged.push(key);deferred.set(item.imageId,{...item,key});}
         }catch{/* Storage pressure must not prevent opening an otherwise valid file. */}
       }
