@@ -15,9 +15,15 @@ function tile(asset){
   const b=document.createElement('button');b.type='button';b.className='material-tile';b.draggable=true;b.title=asset.title+' — drag onto an object or prompt';
   const img=document.createElement('img');img.loading='lazy';img.alt='';img.draggable=false;img.src=imagePath(asset.thumbnail);
   const label=document.createElement('span');label.textContent=asset.title;b.append(img,label);
+  const handle=document.createElement('span');handle.className='material-touch-handle';handle.textContent='⤧';handle.setAttribute('aria-hidden','true');b.append(handle);
+  let touchPointer=null;
+  handle.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse')return;e.preventDefault();e.stopPropagation();touchPointer=e.pointerId;handle.setPointerCapture(e.pointerId);startDrag(asset);});
+  handle.addEventListener('pointermove',e=>{if(touchPointer!==e.pointerId||!drag)return;e.preventDefault();e.stopPropagation();updateDrag(pointerTarget(e));});
+  handle.addEventListener('pointerup',e=>{if(touchPointer!==e.pointerId)return;e.preventDefault();e.stopPropagation();touchPointer=null;void completeDrop(pointerTarget(e));});
+  handle.addEventListener('pointercancel',()=>{touchPointer=null;clearDrag()});
+  handle.addEventListener('lostpointercapture',()=>{if(touchPointer!==null){touchPointer=null;clearDrag()}});
   b.addEventListener('dragstart',e=>{
-    clearDrag();drag=asset;e.dataTransfer.effectAllowed='copy';e.dataTransfer.setData(mime,asset.id);
-    previewImage=new Image();const current=previewImage;current.onload=()=>{if(previewImage===current&&drag===asset)drawHover()};current.src=imagePath(asset.reference);
+    startDrag(asset);e.dataTransfer.effectAllowed='copy';e.dataTransfer.setData(mime,asset.id);
   });
   b.addEventListener('dragend',clearDrag);return b;
 }
@@ -56,6 +62,8 @@ async function load(more){
 }
 $('materialSearch').addEventListener('input',()=>{requestVersion++;clearTimeout(searchTimer);searchTimer=setTimeout(()=>{ $('materialLoadMore').textContent='Load more';delete $('materialLoadMore').dataset.retry;void load(false)},250)});
 $('materialLoadMore').addEventListener('click',()=>{const b=$('materialLoadMore');const retry=b.dataset.retry;delete b.dataset.retry;b.textContent='Load more';void load(retry?offset>0:true)});
+function startDrag(asset){clearDrag();drag=asset;previewImage=new Image();const current=previewImage;current.onload=()=>{if(previewImage===current&&drag===asset)drawHover()};current.src=imagePath(asset.reference);}
+function pointerTarget(e){return {target:document.elementFromPoint(e.clientX,e.clientY)||document.body,clientX:e.clientX,clientY:e.clientY};}
 function clearPreview(){hover=null;preview.classList.add('hidden');if(preview.width)preview.getContext('2d').clearRect(0,0,preview.width,preview.height);}
 function setPrompt(form){if(promptTarget===form)return;promptTarget?.classList.remove('material-drop-target');promptTarget=form;promptTarget?.classList.add('material-drop-target');}
 function clearDrag(){drag=null;previewImage=null;clearPreview();setPrompt(null);}
@@ -80,10 +88,9 @@ function drawHover(){
 }
 function onDragOver(e){
   if(!drag)return;
-  e.preventDefault();e.stopImmediatePropagation();const {form,group}=targetAt(e);
-  e.dataTransfer.dropEffect=form||group?'copy':'none';setPrompt(form||null);
-  if(group!==hover){clearPreview();hover=group||null;if(hover)drawHover();}
+  e.preventDefault();e.stopImmediatePropagation();const valid=updateDrag(e);e.dataTransfer.dropEffect=valid?'copy':'none';
 }
+function updateDrag(e){const {form,group}=targetAt(e);setPrompt(form||null);if(group!==hover){clearPreview();hover=group||null;if(hover)drawHover();}return Boolean(form||group);}
 async function materialFile(asset){
   const response=await fetch(imagePath(asset.reference));if(!response.ok)throw Error('Could not load material reference.');
   const blob=await response.blob();if(!/^image\/(jpeg|png|webp)$/.test(blob.type)||!blob.size)throw Error('Invalid material reference.');
@@ -92,7 +99,10 @@ async function materialFile(asset){
 }
 async function onDrop(e){
   if(!drag)return;
-  e.preventDefault();e.stopImmediatePropagation();
+  e.preventDefault();e.stopImmediatePropagation();return completeDrop(e);
+}
+async function completeDrop(e){
+  if(!drag)return;
   const asset=drag,{form,group}=targetAt(e),project=state.master,base=state.reference,choice=group&&core.groupChoiceVersion(group),active=group?.active,selection=state.selectionGeneration;
   clearDrag();if(!form&&!group)return;
   try{
@@ -108,4 +118,5 @@ document.addEventListener('drop',onDrop,true);
 document.addEventListener('dragend',clearDrag,true);
 document.addEventListener('dragleave',e=>{if(drag&&!e.relatedTarget){clearPreview();setPrompt(null)}},true);
 window.addEventListener('mosaic:projectloaded',()=>{clearDrag();refreshProject()});
-window.MosaicMaterials={refreshProject,recordUsed};
+window.MosaicMaterials={refreshProject,recordUsed,setTab};
+if(window.MosaicMobile?.isMobile())setTab(window.MosaicMobile.active()==='materials');

@@ -19,3 +19,14 @@
 #materialHoverCanvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2;opacity:.78}
 .reference-prompt-target.material-drop-target{outline:2px solid var(--accent,#a5a3ff);outline-offset:2px}
 @media(max-width:850px){.material-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+.material-tile{position:relative}.material-touch-handle{display:none}
+@media(max-width:850px){
+  #inspectorPanel>#materialTabs{display:none!important}
+  #inspectorPanel>.mobile-bottom-tabs{grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:5px!important}
+  #inspectorPanel .mobile-bottom-tabs button{gap:4px!important;padding-inline:4px!important}
+  #inspectorPanel>#materialsPanel{display:none!important}
+  #inspectorPanel[data-mobile-tab=materials]>#materialsPanel:not(.hidden){display:flex!important;flex:1 1 auto!important;min-height:0!important;overflow:hidden!important}
+  #materialSearch{font-size:16px}
+  .material-tile .material-touch-handle{display:grid;place-items:center;position:absolute;right:6px;top:6px;width:34px;height:34px;padding:0;background:#15151de8;color:#eee;border:1px solid #ffffff40;border-radius:6px;font-size:19px;touch-action:none;cursor:grab;z-index:1}
+}
