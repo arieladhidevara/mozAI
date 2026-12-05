@@ -34,6 +34,7 @@
   // Several Material Options may share one immutable canvas. Backing up the
   // same object multiple times would waste IndexedDB as well as RAM.
   let savedCanvasKeys=new WeakMap();
+  const decoding=new Map(); // In-flight decode shared across callers.
   const hydratedKeys=new Map(); // Disk key -> weak canvas reference, no RAM pin.
 
   const hasCanvas = value => !!value && typeof value.toBlob === 'function' &&
@@ -177,14 +178,27 @@
     }
     const key=target[marker(field)];
     if(!key) throw Error('This image has no working-project asset.');
-    const record=await read(key);
-    if(!validAsset(record))
-      throw Error('A working-project image is missing. Open an intact .moz backup.');
-    // Reuse the same decoded pixels for all Options with a shared asset key.
-    const reused=hydratedKeys.get(key)?.deref?.();
-    const canvas=reused||await decode(record.blob);
-    if(typeof WeakRef==='function')hydratedKeys.set(key,new WeakRef(canvas));
-    savedCanvasKeys.set(canvas,{key});
+    const epoch=projectEpoch;
+    let pending=decoding.get(key);
+    if(!pending){
+      pending=(async()=>{
+        const record=await read(key);
+        if(!validAsset(record))throw Error('A working-project image is missing. Open an intact .moz backup.');
+        const canvas=hydratedKeys.get(key)?.deref?.()||await decode(record.blob);
+        if(epoch===projectEpoch){
+          if(typeof WeakRef==='function')hydratedKeys.set(key,new WeakRef(canvas));
+          savedCanvasKeys.set(canvas,{key});
+        }
+        return canvas;
+      })();
+      decoding.set(key,pending);
+    }
+    let canvas;
+    try{canvas=await pending;}finally{if(decoding.get(key)===pending)decoding.delete(key);}
+    if(epoch!==projectEpoch||target[marker(field)]!==key) {
+      if(hasCanvas(target[field]))return target[field];
+      throw Error('The workspace changed while loading this image.');
+    }
     // A newer image may have arrived while the disk version was decoding.
     if(!hasCanvas(target[field])){
       target[field]=canvas;
@@ -306,7 +320,7 @@
       const records=await list();
       for(const record of records)
         if(belongs(record)) {await remove(record.id);bytes=Math.max(0,bytes-record.size);}
-      savedCanvasKeys=new WeakMap();hydratedCanvas=new WeakMap();hydratedKeys.clear();
+      savedCanvasKeys=new WeakMap();hydratedCanvas=new WeakMap();hydratedKeys.clear();decoding.clear();
     } finally {blocked=Math.max(0,blocked-1);}
   }
   const stats=()=>({ready:initialized,bytes,maxBytes:MAX_BYTES,available:cacheAvailable});
