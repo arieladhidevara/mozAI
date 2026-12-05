@@ -207,6 +207,12 @@ test('authenticated project reuses the original base file without losing current
   await generate(r,false,'harmonize');
   assert.equal(requests.filter(x=>x.url.endsWith('/files')).length,1);
   assert.deepEqual(JSON.parse(requests.at(-1).body).images,[{image_url:collage},{file_id:'file-test123'}]);
+  const rawBase=r.body.base;
+  delete r.body.base;r.body.baseImageHandle=first.baseImageHandle;
+  await generate(r,false,'harmonize');
+  assert.equal(requests.filter(x=>x.url.endsWith('/files')).length,1);
+  assert.deepEqual(JSON.parse(requests.at(-1).body).images,[{image_url:collage},{file_id:'file-test123'}]);
+  delete r.body.baseImageHandle;r.body.base=rawBase;
   r.body.base=image(640,384);
   await generate(r,false,'harmonize');
   assert.equal(requests.filter(x=>x.url.endsWith('/files')).length,2);
