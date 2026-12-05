@@ -171,6 +171,7 @@ async function encodeQueue(pack){
 async function buildProjectData({binary=false}={}){
   const resume=window.MosaicDiskCache?.pause?.();
   try {
+    state.localProjectId??=globalThis.crypto?.randomUUID?.()||null;
     const codec=createCodec({binary});
     const packedState=codec.pack(projectState());
     const packedPremium=codec.pack(premium.exportProjectState());
@@ -182,7 +183,7 @@ async function buildProjectData({binary=false}={}){
     const projectId=await window.MosaicAccount?.projectId().catch(()=>null)||null;
     return {
     format:MAGIC,version:VERSION,createdAt:new Date().toISOString(),
-    analytics:{projectId},
+    analytics:{projectId},localProjectId:state.localProjectId,
     app:'mozAI',state:packedState,premium:packedPremium,queue,
     ui:{projectName:$('projectName').textContent||'Untitled composition'},
       images:codec.registry
@@ -301,6 +302,7 @@ async function loadProjectFile(file,{recovery=false}={}){
     window.MosaicObjects?.reset();
     window.MosaicWorkspace?.reset();
     Object.assign(state,{master:null,rawMaster:null,projectMaterials:[],importedMaterials:[]},saved);
+    state.localProjectId=typeof data.localProjectId==='string'&&/^[a-z0-9-]{1,80}$/i.test(data.localProjectId)?data.localProjectId:globalThis.crypto?.randomUUID?.()||null;
     // Existing .moz files remain readable, but old full-scene Harmonize
     // history metadata is not retained in the working project.
     state.sceneVersionHistory=[];
