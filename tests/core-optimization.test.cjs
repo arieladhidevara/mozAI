@@ -62,3 +62,31 @@ test('duplicate transport request is rejected atomically, usage group can contai
   assert.ok(next.id);
   assert.equal(next.usage_details.usage_operation_id,values.usageOperationId);
 });
+
+test('compact V2 archive round-trips exact PNG bytes and reads metadata without images',async()=>{
+  const archive=require('../project-archive.js');
+  const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jB2kAAAAASUVORK5CYII=','base64');
+  const project={format:'MOSAIC_PROJECT',version:1,state:{local:'untouched'},premium:{},images:[{id:0,blob:new Blob([png],{type:'image/png'})}]};
+  const file=await archive.encode(project);
+  assert.equal(await archive.isBinary(file),true);
+  const decoded=await archive.read(file);
+  assert.deepEqual(decoded.state,project.state);
+  assert.deepEqual(Buffer.from(await decoded.images[0].blob.arrayBuffer()),png);
+  const metadata=await archive.read(file,{metadataOnly:true});
+  assert.equal(metadata.images[0].blob,undefined);
+  assert.equal(metadata.images[0].length,png.length);
+  await assert.rejects(()=>archive.read(file.slice(0,-1)),/asset range/);
+  assert.equal(await archive.read(new Blob(['{"version":1}'])),null);
+});
+test('reference-only Base handles cannot cross project, user, key or expiration',()=>{
+  const {makeHandle,verifyHandle}=require('../lib/base-image-reference');
+  const req={account:{id:randomUUID(),environment:'preview'},body:{projectId:randomUUID()},openAiApiKey:'sk-'+randomUUID()};
+  const reference={id:'file-test123',expires:Date.now()+60000};
+  const token=makeHandle(req,{type:'png',bytes:Buffer.from('source')},reference,{w:1024,h:768});
+  assert.equal(verifyHandle(req,token).id,reference.id);
+  assert.equal(verifyHandle({...req,body:{projectId:randomUUID()}},token),null);
+  assert.equal(verifyHandle({...req,account:{...req.account,id:randomUUID()}},token),null);
+  assert.equal(verifyHandle({...req,openAiApiKey:'sk-'+randomUUID()},token),null);
+  assert.equal(verifyHandle(req,token,reference.expires+1),null);
+  assert.equal(verifyHandle(req,token.replace('.1024.','.2048.')),null);
+});
