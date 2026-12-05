@@ -163,6 +163,7 @@ async function saveProject(){
   if([...state.patches.values()].some(p=>p.generating)){toast('Finish the active AI generation before saving the project.');return}
   fileBusy=true;const button=$('saveProjectBtn'),old=button.innerHTML;
   button.disabled=true;button.textContent='Saving…';
+  const diagnostic=window.MozAIPerformance?.start();
   try{
     const file=await buildProjectData();
     const blob=new Blob([JSON.stringify(file)],{type:'application/json'});
@@ -176,7 +177,7 @@ async function saveProject(){
     window.MosaicRecovery?.markSaved?.();
     return true;
   }catch(error){toast('Save project failed: '+error.message);return false}
-  finally{fileBusy=false;button.disabled=false;button.innerHTML=old}
+  finally{window.MozAIPerformance?.end('project-save',diagnostic);fileBusy=false;button.disabled=false;button.innerHTML=old}
 }
 async function reviveQueue(data,images){
   const output=[];
@@ -239,6 +240,7 @@ async function loadProjectFile(file,{recovery=false}={}){
   if(!recovery&&(state.master||state.reference)&&!window.confirm('Open this project and replace the current unsaved project?'))return false;
   fileBusy=true;const button=$('openProjectBtn'),old=button.innerHTML;
   button.disabled=true;button.textContent='Opening…';
+  const diagnostic=window.MozAIPerformance?.start();
   try{
     const data=JSON.parse(await file.text());
     if(data?.format!==MAGIC||data.version!==VERSION||!data.state||!data.premium)
@@ -285,7 +287,7 @@ async function loadProjectFile(file,{recovery=false}={}){
     toast(recovery?'Recovered your temporary workspace from this device.':'Project restored, including Groups, options, selections and Master history.');
     return true;
   }catch(error){toast((recovery?'Recovery failed: ':'Open project failed: ')+error.message);return false}
-  finally{fileBusy=false;button.disabled=false;button.innerHTML=old}
+  finally{window.MozAIPerformance?.end('project-open',diagnostic);fileBusy=false;button.disabled=false;button.innerHTML=old}
 }
 $('saveProjectBtn').addEventListener('click',()=>void saveProject());
 $('openProjectBtn').addEventListener('click',()=>{
