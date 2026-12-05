@@ -19,13 +19,20 @@
     }
     return new Blob(chunks,{type:'image/png'});
   }
+  const digests=new WeakMap();
+  async function checksum(blob){
+    if(!globalThis.crypto?.subtle)return null;
+    let promise=digests.get(blob);
+    if(!promise){promise=(async()=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer())),b=>b.toString(16).padStart(2,'0')).join(''))();digests.set(blob,promise);promise.catch(()=>digests.delete(blob));}
+    return promise;
+  }
   async function encode(project){
     if(!Array.isArray(project.images)||project.images.length>MAX_IMAGES)throw Error('Invalid image registry.');
     const blobs=[],images=[];
     for(const [id,entry] of project.images.entries()){
       if(entry.id!==id)throw Error('Invalid image registry.');
       const blob=await pngBlob(entry);if(blob.size<24)throw Error('Invalid PNG asset.');
-      blobs.push(blob);images.push({id,length:blob.size});
+      const sha256=await checksum(blob);blobs.push(blob);images.push({id,length:blob.size,...(sha256?{sha256}:{})});
     }
     const manifest=new TextEncoder().encode(JSON.stringify({...project,version:2,images}));
     if(manifest.byteLength>MAX_MANIFEST)throw Error('Project metadata is too large.');
@@ -50,10 +57,11 @@
     const images=manifest.images.map((entry,id)=>{
       if(entry?.id!==id||!Number.isSafeInteger(entry.length)||entry.length<24||offset+entry.length>file.size)throw Error('Invalid project asset range.');
       const start=offset;offset+=entry.length;
-      return metadataOnly?{id,length:entry.length}:{id,blob:file.slice(start,offset,'image/png')};
+      const sha256=typeof entry.sha256==='string'&&/^[a-f0-9]{64}$/.test(entry.sha256)?entry.sha256:null;
+      return metadataOnly?{id,length:entry.length,sha256}:{id,sha256,blob:file.slice(start,offset,'image/png')};
     });
     if(offset!==file.size)throw Error('Unexpected trailing project data.');
     return {...manifest,version:1,images};
   }
-  return {encode,read,isBinary,pngBlob};
+  return {encode,read,isBinary,pngBlob,checksum};
 });
