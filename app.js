@@ -1150,6 +1150,8 @@ function materialEditSnapshot(targets){
 }
 function render(){
   if(!state.master)return;
+  const diagnostic=window.MozAIPerformance?.start();
+  try{
   window.MosaicPaint?.validateHover();
   renderComparison();
   if(state.before){
@@ -1170,6 +1172,7 @@ function render(){
   window.MosaicWorkspace?.drawResult(ctx);
   drawOverlay();
   window.MosaicSlimWand?.imageChanged?.();
+  }finally{window.MozAIPerformance?.end('render',diagnostic);}
 }
 function svgNode(tag,attributes={}){
   const node=document.createElementNS('http://www.w3.org/2000/svg',tag);
