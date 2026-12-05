@@ -97,6 +97,7 @@ const publicFiles = new Set([
   'object-management.js',
   'object-grouping.mjs',
   'generated-image.mjs',
+  'response-history.mjs',
   'create-alpha.mjs',
   'create-mask.mjs',
   'create-mask-worker.mjs',
