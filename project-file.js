@@ -60,19 +60,33 @@ function createCodec(){
   }
   return {pack,registry};
 }
+// Reject oversized PNG headers before asking the browser to decode any pixels.
+function projectPNGSize(data){
+  const prefix='data:image/png;base64,';
+  const raw=atob(data.slice(prefix.length,prefix.length+32));
+  if(raw.length<24||raw.slice(0,8)!=='\x89PNG\r\n\x1a\n'||raw.slice(12,16)!=='IHDR')
+    throw Error('Corrupted image data in project.');
+  const u32=offset=>((raw.charCodeAt(offset)*0x1000000)+(raw.charCodeAt(offset+1)<<16)+(raw.charCodeAt(offset+2)<<8)+raw.charCodeAt(offset+3));
+  const width=u32(16),height=u32(20);
+  if(!width||!height||width>8192||height>8192)throw Error('Unsupported project image dimensions.');
+  return {width,height};
+}
 async function decodeImages(list){
   if(!Array.isArray(list)||list.length>3000)throw Error('Invalid image registry.');
+  const dimensions=list.map((entry,i)=>{
+    if(entry?.id!==i||typeof entry.data!=='string'||!/^data:image\/png;base64,[a-z0-9+/=]+$/i.test(entry.data))
+      throw Error('Corrupted image data in project.');
+    return projectPNGSize(entry.data);
+  });
   const canvases=[];
   for(let i=0;i<list.length;i++){
     const entry=list[i];
-    if(entry?.id!==i||typeof entry.data!=='string'||!/^data:image\/png;base64,[a-z0-9+/=]+$/i.test(entry.data))
-      throw Error('Corrupted image data in project.');
     const image=await new Promise((resolve,reject)=>{
       const obj=new Image();
       obj.onload=()=>resolve(obj);obj.onerror=()=>reject(Error('Cannot decode an image in project.'));
       obj.src=entry.data;
     });
-    if(!image.width||!image.height||image.width>8192||image.height>8192)
+    if(image.width!==dimensions[i].width||image.height!==dimensions[i].height)
       throw Error('Unsupported project image dimensions.');
     const frame=makeCanvas(image.width,image.height);
     frame.getContext('2d').drawImage(image,0,0);
