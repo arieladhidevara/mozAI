@@ -9,6 +9,15 @@ const MAGIC='MOSAIC_PROJECT',VERSION=1;
 const MAX_PORTABLE_BYTES=300000000;
 const MAX_RECOVERY_BYTES=500*1024*1024;
 let fileBusy=false;
+const immutableBasePNG=new WeakMap();
+function encodeProjectPNG(canvas){
+  const reusable=canvas===state.reference;
+  let pending=reusable?immutableBasePNG.get(canvas):null;
+  if(pending)return pending;
+  pending=new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(Error('Cannot encode a project image.')),'image/png'));
+  if(reusable){immutableBasePNG.set(canvas,pending);pending.catch(()=>{if(immutableBasePNG.get(canvas)===pending)immutableBasePNG.delete(canvas);});}
+  return pending;
+}
 
 function createCodec({binary=false}={}){
   const registry=[],seen=new Map(),seenDisk=new Map(),pending=[];
@@ -30,10 +39,7 @@ function createCodec({binary=false}={}){
       seen.set(value,id);
       if(binary&&typeof value.toBlob==='function'){
         const entry={id,data:null};registry.push(entry);
-        pending.push(new Promise((resolve,reject)=>value.toBlob(blob=>{
-          if(!blob){reject(Error('Cannot encode a project image.'));return;}
-          entry.blob=blob;resolve();
-        },'image/png')));
+        pending.push(encodeProjectPNG(value).then(blob=>{entry.blob=blob;}));
       }else registry.push({id,data:value.toDataURL('image/png')});
       return {$canvas:id};
     }
