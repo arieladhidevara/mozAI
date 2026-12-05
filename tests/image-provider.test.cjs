@@ -211,3 +211,39 @@ test('authenticated project reuses the original base file without losing current
   await generate(r,false,'harmonize');
   assert.equal(requests.filter(x=>x.url.endsWith('/files')).length,2);
 });
+
+test('Responses anchors are scoped to exact inputs, project, user, key and expiry; branches do not chain results',async t=>{
+ const responses=require('../lib/responses-image-provider'),store=require('../lib/data-store');
+ const original=global.fetch,oldStart=store.startGeneration,oldFinish=store.finishGeneration,requests=[],records=[];
+ t.after(()=>{global.fetch=original;store.startGeneration=oldStart;store.finishGeneration=oldFinish});
+ store.startGeneration=async()=>({id:'record'});store.finishGeneration=async(_a,_id,v)=>records.push(v);
+ let roots=0;
+ global.fetch=async(url,options)=>{
+  assert.equal(url,'https://api.openai.com/v1/responses');
+  const body=JSON.parse(options.body);requests.push(body);
+  const usage={input_tokens:2000,output_tokens:20,input_tokens_details:{cached_tokens:1000}};
+  if(!body.tools)return {ok:true,json:async()=>({id:'resp_root'+(++roots),status:'completed',usage})};
+  return {ok:true,json:async()=>({id:'resp_child'+requests.length,status:'completed',usage,output:[{type:'image_generation_call',status:'completed',result:'mock-image'}]})};
+ };
+ const r=request({projectId:'123e4567-e89b-42d3-a456-426614174000',imageApi:'responses'});
+ r.account={id:'test-user',environment:'test',role:'admin'};
+ const first=await generate(r,true);
+ assert.equal(roots,1);assert.equal(first.usage,null);assert.equal(first.contextReused,false);
+ assert.equal(requests[0].input[0].content[0].image_url,collage);
+ assert.equal(requests[0].store,true);assert.equal(requests[1].store,false);
+ assert.equal(requests[1].previous_response_id,'resp_root1');
+ assert.equal(requests[1].tools[0].input_image_mask.image_url,mask);
+ r.body.imageContextAnchors=[first.imageContextAnchor];r.body.prompt='Alternative material';
+ const second=await generate(r,true);
+ assert.equal(roots,1);assert.equal(second.contextReused,true);assert.equal(requests.at(-1).previous_response_id,'resp_root1');
+ const [id,hash,expires]=first.imageContextAnchor.split('.');
+ assert.equal(responses.verify(r,first.imageContextAnchor,hash).id,id);
+ assert.equal(responses.verify({...r,account:{...r.account,id:'another'}},first.imageContextAnchor,hash),null);
+ assert.equal(responses.verify({...r,body:{...r.body,projectId:'another-project'}},first.imageContextAnchor,hash),null);
+ assert.equal(responses.verify({...r,openAiApiKey:'sk-other-key'},first.imageContextAnchor,hash),null);
+ assert.equal(responses.verify(r,first.imageContextAnchor,hash,Number(expires)),null);
+ r.body.context=image(384,256);
+ const changed=await generate(r,true);
+ assert.equal(roots,2);assert.equal(changed.contextReused,false);
+ assert(records.some(v=>v.estimated_cost_usd>0));
+});

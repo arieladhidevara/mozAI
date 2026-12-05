@@ -36,3 +36,8 @@ test('supporting GPT calls include cached inputs and outputs at standard model r
  assert.equal(accountUsage({input_tokens:10000,output_tokens:1000,input_tokens_details:{cached_tokens:6000}},'gpt-4.1-mini').estimated_cost_usd,.0038);
  assert.equal(accountUsage({input_tokens:10000,output_tokens:1000},'unknown').estimated_cost_usd,null);
 });
+
+test('Responses controller model is priced separately from image generation',()=>{
+ const {accountUsage}=require('../lib/model-cost');
+ assert.equal(accountUsage({input_tokens:10000,output_tokens:1000,input_tokens_details:{cached_tokens:6000}},'gpt-5.4-mini-2026-03-17').estimated_cost_usd,.00795);
+});
