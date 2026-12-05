@@ -8,13 +8,13 @@ const imagePath=url=>api+'?image='+encodeURIComponent(url);
 const isFlat=asset=>Boolean(asset.reference&&asset.reference!==asset.thumbnail&&!/\/thumbnail\//i.test(asset.reference));
 const resolvedAssets=new Map();
 async function resolveFlat(asset){
-  if(isFlat(asset))return asset;
+  if(isFlat(asset)&&asset.size)return asset;
   if(!resolvedAssets.has(asset.id))resolvedAssets.set(asset.id,(async()=>{
     const response=await fetch(api+'?asset='+encodeURIComponent(asset.id));const data=await response.json();
     const item=cleanAsset(data.items?.find(x=>x.id===asset.id));
-    if(!response.ok||!item||!isFlat(item))throw Error('No flat color texture available for '+asset.title+'.');
+    if(!response.ok||!item||!isFlat(item)){if(isFlat(asset))return asset;throw Error('No flat color texture available for '+asset.title+'.');}
     return item;
-  })().catch(error=>{resolvedAssets.delete(asset.id);throw error}));
+  })().catch(error=>{resolvedAssets.delete(asset.id);if(isFlat(asset))return asset;throw error}));
   return resolvedAssets.get(asset.id);
 }
 let loaded=false,requestVersion=0,offset=0,searchTimer=null,drag=null,hover=null,previewImage=null,promptTarget=null,ghost=null,activePointer=null;
@@ -23,7 +23,7 @@ let previewVersion=0;
 async function showMaterialPreview(asset){
   const version=++previewVersion;
   $('materialPreviewTitle').textContent=asset.title;
-  materialImage.hidden=true;materialImage.removeAttribute('src');
+  materialImage.hidden=true;materialImage.removeAttribute('src');$('materialPreviewSize').textContent='';
   materialStatus.hidden=false;materialStatus.textContent='Loading texture…';
   if(!materialDialog.open)materialDialog.showModal();
   try{
@@ -36,6 +36,7 @@ async function showMaterialPreview(asset){
     if(version!==previewVersion||!materialDialog.open)return;
     materialImage.alt=asset.title+' — flat color texture';materialImage.src=src;
     materialImage.hidden=false;materialStatus.hidden=true;
+    $('materialPreviewSize').textContent=item.size?'Real-world texture size: '+item.size.widthM+' × '+item.size.heightM+' m':'Real-world texture size unavailable';
   }catch(error){
     if(version===previewVersion&&materialDialog.open){materialStatus.textContent=error.message;materialStatus.hidden=false;}
   }
@@ -49,7 +50,7 @@ materialDialog.addEventListener('click',e=>{
 materialDialog.addEventListener('close',()=>{previewVersion++;materialImage.removeAttribute('src');materialImage.hidden=true;});
 const preview=document.createElement('canvas');preview.id='materialHoverCanvas';preview.className='hidden';$('canvasWrap').append(preview);
 function cleanAsset(asset){
-  return asset&&typeof asset.id==='string'&&typeof asset.title==='string'&&typeof asset.thumbnail==='string'&&(asset.reference===null||typeof asset.reference==='string')?{id:asset.id,title:asset.title,thumbnail:asset.thumbnail,reference:asset.reference}:null;
+  return asset&&typeof asset.id==='string'&&typeof asset.title==='string'&&typeof asset.thumbnail==='string'&&(asset.reference===null||typeof asset.reference==='string')?{id:asset.id,title:asset.title,thumbnail:asset.thumbnail,reference:asset.reference,...(asset.size&&Number.isFinite(asset.size.widthM)&&Number.isFinite(asset.size.heightM)&&asset.size.widthM>0&&asset.size.heightM>0?{size:{widthM:asset.size.widthM,heightM:asset.size.heightM}}:{})}:null;
 }
 function projectItems(){return Array.isArray(state.projectMaterials)?state.projectMaterials.map(cleanAsset).filter(Boolean):[];}
 function tile(asset){

@@ -1172,7 +1172,7 @@ async function generateSelection(prompt,groupId=null,referenceFiles=[]){
     const savedPaths=selectedGroup&&!objectSelection?
       core.maskPathsFromRaster(savedMask):objectSelection?[]:initialPaths;
     const savedPoints=savedPaths.flat();
-    const patchId=createRegionRequest(prompt,referenceImages,savedMask,targetGroup,savedPoints,savedPaths,objectSelection);
+    const patchId=createRegionRequest(withMaterialScale(prompt,referenceFiles),referenceImages,savedMask,targetGroup,savedPoints,savedPaths,objectSelection);
     if(patchId){state.patches.get(patchId).materialAssets=materialAssetsFromFiles(referenceFiles);void generateRegion(patchId);}
   }catch(error){toast('Reference upload: '+error.message)}
 }
@@ -1459,6 +1459,14 @@ function bindInlineReferencePrompt(form){
   }};
 }
 function materialAssetsFromFiles(files){return [...(files||[])].map(file=>file.mozMaterial).filter(Boolean);}
+function withMaterialScale(prompt,files){
+  const hints=[...(files||[])].flatMap((file,index)=>{
+    const size=file.mozMaterial?.size;
+    if(!size||!Number.isFinite(size.widthM)||!Number.isFinite(size.heightM)||size.widthM<=0||size.heightM<=0)return [];
+    return ['Material reference '+(index+1)+': the entire supplied flat texture covers approximately '+size.widthM+' m wide by '+size.heightM+' m high in the real world.'];
+  });
+  return hints.length?prompt+'\n\n'+hints.join('\n')+' Keep the material pattern at that physical scale, infer the surface size from existing scene context, and tile/repeat the texture naturally as needed with correct perspective. Do not stretch a single texture to fill the entire object. Preserve geometry and lighting.':prompt;
+}
 async function applyLibraryMaterial(group,file){
   if(!group||!file?.mozMaterial||!canSelectArea()||group.objectRemoved||!state.groups.includes(group))return false;
   const project=state.master,choice=core.groupChoiceVersion(group),active=group.active;
@@ -1468,7 +1476,7 @@ async function applyLibraryMaterial(group,file){
     if(state.master!==project||!state.groups.includes(group)||!canSelectArea()||group.active!==active||core.groupChoiceVersion(group)!==choice){toast('Object changed; drop the material again.');return false;}
     const mask=core.groupMask(group),paths=core.maskPathsFromRaster(mask);
     const prompt='Apply the material shown in the attached reference ('+file.mozMaterial.title+'), to the selected object only. Match its color, grain, pattern and finish. Preserve the object silhouette, dimensions, perspective, surrounding objects and scene lighting. Treat the reference as a material swatch, not an object to insert.';
-    const patchId=createRegionRequest(prompt,refs,mask,group.id,paths.flat(),paths,null);
+    const patchId=createRegionRequest(withMaterialScale(prompt,[file]),refs,mask,group.id,paths.flat(),paths,null);
     if(!patchId)return false;
     state.patches.get(patchId).materialAssets=[file.mozMaterial];
     void generateRegion(patchId);return true;
@@ -1536,7 +1544,7 @@ async function createMasterFromBase(prompt,files,button,afterSuccess){
     progress=beginAIProgress('Generating Master','Preparing Base and references…',{scope:firstMaster?'canvas':'master'});
     progress.update(16,'Preparing reference images…');
     const images=await prepareReferenceImages(files);
-    const request=encodeMasterRequest(prompt,images);
+    const request=encodeMasterRequest(withMaterialScale(prompt,files),images);
     // Never keep a modal blocking canvas tools while a full Master generates.
     if($('masterGenerateDialog').open)$('masterGenerateDialog').close();
     message('Generating Master in the background. You can keep editing masks.');
@@ -1678,7 +1686,7 @@ async function generateComposition(prompt,files,source,markup=null,options={}){
     const references=await prepareReferenceImages(files);
     if(state.master!==master||state.selectionGeneration!==generation)throw Error('The project changed. Submit again.');
     progress.update(24,'Preparing the full-image request…');
-    const payload=encodeRequest(prompt,null,source,references,markup);
+    const payload=encodeRequest(withMaterialScale(prompt,files),null,source,references,markup);
     payload.mode='chat';
     if(options?.quality&&['low','medium','high'].includes(options.quality))payload.quality=options.quality;
     if(['shape','remove'].includes(options?.editIntent))payload.editIntent=options.editIntent;

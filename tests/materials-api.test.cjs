@@ -72,3 +72,19 @@ test('material tap opens the flat image preview, while a drag only performs the 
   assert.match(js,/if\(!p\.started\)\{[\s\S]*?showMaterialPreview\(p\.asset\)[\s\S]*?return;[\s\S]*?\}\s*void completeDrop/);
   assert.match(js,/materialDialog\.showModal\(\)/);
 });
+
+test('material dimensions normalize to meters, never invent missing dimensions',()=>{
+  const {normalize,polyMatches}=require('../lib/material-library-handler');
+  const a={assetId:'Brick1',thumbnailData:{url:host+'Brick1.png'},dimensionX:120,dimensionY:60};
+  assert.deepEqual(normalize([a])[0].size,{widthM:1.2,heightM:0.6});
+  assert.equal(normalize([{...a,dimensionY:null}])[0].size,undefined);
+  const p=polyMatches({brick:{name:'Brick',type:1,dimensions:[1200,600]}},'brick');
+  assert.deepEqual(p[0].size,{widthM:1.2,heightM:0.6});
+});
+test('material scale accompanies regional prompt and manual reference generation',()=>{
+  const fs=require('node:fs'),path=require('node:path');
+  const js=fs.readFileSync(path.join(__dirname,'../premium.js'),'utf8');
+  assert.match(js,/createRegionRequest\(withMaterialScale\(prompt,\[file\]\)/);
+  assert.match(js,/createRegionRequest\(withMaterialScale\(prompt,referenceFiles\)/);
+  assert.match(js,/tile\/repeat the texture naturally/);
+});
