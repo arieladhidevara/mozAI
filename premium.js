@@ -440,6 +440,8 @@ function annotationNotes(targetId){
   return regions.map(p=>({color:p.color,prompt:p.prompt,active:p.id===targetId}));
 }
 function encodeRequest(prompt,patch=null,masterSource=null,extraReferences=[],markupSource=null){
+  const diagnostic=window.MozAIPerformance?.start();
+  try{
   const collage=masterSource||currentComposite();
   for(const maxSize of [1350,1120,900]){
     const scale=Math.min(1,maxSize/Math.max(canvas.width,canvas.height));
@@ -454,6 +456,7 @@ function encodeRequest(prompt,patch=null,masterSource=null,extraReferences=[],ma
     if(JSON.stringify(payload).length<3550000)return payload;
   }
   throw Error('Image is too large for the server. Try a smaller Base image.');
+  }finally{window.MozAIPerformance?.end('full-encode',diagnostic);}
 }
 function regionalCropWindow(mask,createObject=false){
   const bounds=core.exactMaskBoundingBox(mask);
@@ -483,6 +486,8 @@ function cropFrame(source,window,w,h,mask=false){
   return frame.toDataURL(mask?'image/png':'image/jpeg',mask?undefined:.94);
 }
 function encodeRegionalCrop(patch){
+  const diagnostic=window.MozAIPerformance?.start();
+  try{
   const visualMask=cloneCanvas(core.displayedPatchMask(patch));
   const group=state.groups.find(group=>group.id===patch.groupId||group.patchIds.includes(patch.id));
   const targets=patch.objectMapParts?.length?patch.objectMapParts.map(part=>({
@@ -520,6 +525,7 @@ function encodeRegionalCrop(patch){
       selectedObjects:patch.objectMapParts?.map(part=>part.label).slice(0,64)||[payload.targetObject].filter(Boolean)};
   }
   throw Error('Selection crop is too large. Try fewer reference images or a smaller Base.');
+  }finally{window.MozAIPerformance?.end('regional-encode',diagnostic);}
 }
 function editContextPreview(image,mask,region){
   const scale=Math.min(1,640/Math.max(region.w,region.h)),w=Math.max(1,Math.round(region.w*scale)),h=Math.max(1,Math.round(region.h*scale));
