@@ -102,6 +102,7 @@
     const snapshotOwner = owner;
     const snapshotSaved = manuallySaved;
     inFlight = (async () => {
+      const diagnostic=window.MozAIPerformance?.start();
       try {
         setStatus('Saving local recovery…');
         const project = await projects.buildProjectData();
@@ -127,6 +128,7 @@
           core.toast('Auto-recovery: ' + reason);
         }
       } finally {
+        window.MozAIPerformance?.end('recovery-save',diagnostic);
         inFlight = null;
         if (pendingSave && !stopping) schedule(AUTOSAVE_MS);
       }
