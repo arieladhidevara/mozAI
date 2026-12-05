@@ -6,6 +6,7 @@ module.exports=async function(req,res){
   if(!await guard(req,res,'POST'))return;
   try{
     const body=req.body||{};
+    if(body.action==='generation_status')return send(res,200,await store.generationStatus(req.account,body));
     if(body.action==='project'){
       if(store.UUID.test(body.projectId||'')){
         try{await store.ownProject(req.account,body.projectId);return send(res,200,{project:{id:body.projectId}})}
