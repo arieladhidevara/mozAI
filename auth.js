@@ -74,24 +74,6 @@ async function ensure(){
 }
 // Session-only opaque reference; never save it into .moz projects or persistent browser storage.
 let baseReference=null;
-let imageContext={projectId:null,tokens:[]};
-const validContextToken=t=>typeof t==='string'&&t.length<=500&&/^resp_[A-Za-z0-9_-]+\.[a-f0-9]{64}\.\d+\.[a-f0-9]{64}$/.test(t);
-function cleanContextTokens(tokens){
- return [...new Set((Array.isArray(tokens)?tokens:[]).slice(0,12).filter(validContextToken))].filter(t=>Number(t.split('.')[2])>Date.now());
-}
-function restoreImageSessions(projectId,tokens){
- imageContext={projectId:projectId||null,tokens:cleanContextTokens(tokens)};
-}
-function exportImageSessions(projectId){
- return imageContext.projectId===projectId?cleanContextTokens(imageContext.tokens):[];
-}
-function rememberImageContext(projectId,token){
- if(!validContextToken(token))return;
- if(imageContext.projectId!==projectId)imageContext={projectId,tokens:[]};
- // One token per exact mask/crop/input snapshot; keep recent roots for branching/undo.
- const hash=token.split('.')[1];
- imageContext.tokens=cleanContextTokens([token,...imageContext.tokens.filter(t=>t.split('.')[1]!==hash)]);
-}
 async function request(path,body={}){
   if(!/^\/api\/ai\/(?:master|edit|edit-context|harmonize|classify|option-name|object-map|chat|benchmark-object-map|object-intent|scene-intent|sam3)$/.test(path))throw Error('Unsupported AI request.');
   if(!await ensure())throw Error('Connect your OpenAI API key in your profile.');
@@ -100,12 +82,7 @@ async function request(path,body={}){
   const imageEdit=/^\/api\/ai\/(master|edit|harmonize)$/.test(path)&&typeof body.base==='string'&&projectId&&actor;
   if(baseReference&&(baseReference.actor!==actor||baseReference.projectId!==projectId))baseReference=null;
   const saved=imageEdit&&baseReference?.base===body.base?baseReference:null;
-  const useResponses=imageEdit&&new URLSearchParams(location.search).get('imageApi')==='responses';
-  const result=await window.MosaicAccount.request(path,{method:'POST',body:{...body,projectId,...(saved?{baseImageReference:saved.token}:{}),
-    ...(useResponses?{imageApi:'responses',imageContextAnchors:exportImageSessions(projectId)}:{})}});
-  if(useResponses&&result.imageContextAnchor&&window.MosaicAccount.current()?.id===actor&&await window.MosaicAccount.projectId()===projectId){
-    rememberImageContext(projectId,result.imageContextAnchor);
-  }
+  const result=await window.MosaicAccount.request(path,{method:'POST',body:{...body,projectId,...(saved?{baseImageReference:saved.token}:{})}});
   if(imageEdit&&Object.prototype.hasOwnProperty.call(result,'baseImageReference')&&window.MosaicAccount.current()?.id===actor&&await window.MosaicAccount.projectId()===projectId){
     baseReference=result.baseImageReference?{actor,projectId,base:body.base,token:result.baseImageReference}:null;
   }
@@ -143,7 +120,7 @@ $('apiKeyRemoveBtn').addEventListener('click',async()=>{
 });
 button.addEventListener('click',async()=>{if(await window.MosaicAccount.ensure())openKeyDialog()});
 window.addEventListener('mosaic:managekey',async()=>{if(await window.MosaicAccount.ensure())openKeyDialog()});
-window.addEventListener('mosaic:account',event=>{if(event.detail.user)void promptForKeyAtEntry();else {baseReference=null;restoreImageSessions(null,[]);clear()}});
-window.MosaicAuth={clear,restore,ensure,request,exportImageSessions,restoreImageSessions,status:()=>restore(),isReady:()=>connected};
+window.addEventListener('mosaic:account',event=>{if(event.detail.user)void promptForKeyAtEntry();else {baseReference=null;clear()}});
+window.MosaicAuth={clear,restore,ensure,request,status:()=>restore(),isReady:()=>connected};
 updateButton();
 void window.MosaicAccount.ready().then(()=>promptForKeyAtEntry());
