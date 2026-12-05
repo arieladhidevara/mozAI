@@ -86,7 +86,7 @@ function pngHeaderSize(raw){
   if(!width||!height||width>8192||height>8192)throw Error('Unsupported project image dimensions.');
   return {width,height};
 }
-async function decodeImages(list){
+async function decodeImages(list,{deferred=new Map()}={}){
   if(!Array.isArray(list)||list.length>3000)throw Error('Invalid image registry.');
   const dimensions=[];
   for(const [i,entry] of list.entries()){
@@ -102,6 +102,7 @@ async function decodeImages(list){
   const canvases=[];
   for(let i=0;i<list.length;i++){
     const entry=list[i];
+    if(deferred.has(i)){canvases.push(null);continue;}
     const url=entry.blob instanceof Blob?URL.createObjectURL(entry.blob):null;
     try{
       const image=await new Promise((resolve,reject)=>{
@@ -191,7 +192,7 @@ async function buildProjectData({binary=false}={}){
     format:MAGIC,version:VERSION,createdAt:new Date().toISOString(),
     analytics:{projectId},localProjectId:state.localProjectId,
     app:'mozAI',state:packedState,premium:packedPremium,queue,
-    ui:{projectName:$('projectName').textContent||'Untitled composition'},
+    ui:{projectName:$('projectName').textContent||'Untitled composition',...(binary?{optionThumbnails:core.projectOptionThumbnails?.()||{}}:{})},
       images:codec.registry
     };
   } finally {resume?.();}
@@ -292,12 +293,28 @@ async function loadProjectFile(file,{recovery=false}={}){
   fileBusy=true;const button=$('openProjectBtn'),old=button.innerHTML;
   button.disabled=true;button.textContent='Opening…';
   const diagnostic=window.MozAIPerformance?.start();
+  const staged=[];let installed=false;
   try{
     const data=await readProjectData(file);
     if(data?.format!==MAGIC||data.version!==VERSION||!data.state||!data.premium)
       throw Error('This file is not a supported .moz project.');
-    // Decode/validate all images BEFORE mutating the existing open project.
-    const images=await decodeImages(data.images);
+    // Only standalone inactive V2 assets with saved previews may be lazy.
+    // Fall back to eager decode if durable local storage cannot accept them.
+    const deferred=new Map(),disk=window.MosaicDiskCache;
+    if(disk?.stageBlob&&window.MozAIProjectLazy){
+      for(const item of window.MozAIProjectLazy.plan(data)){
+        try{
+          const key=await disk.stageBlob(data.images[item.imageId].blob);
+          if(key){staged.push(key);deferred.set(item.imageId,{...item,key});}
+        }catch{/* Storage pressure must not prevent opening an otherwise valid file. */}
+      }
+    }
+    // Validate all headers and decode required images before replacing the workspace.
+    const images=await decodeImages(data.images,{deferred});
+    if(deferred.size)for(const [id,source] of data.state.sources.$map){
+      const asset=deferred.get(source?.canvas?.$canvas);
+      if(asset&&asset.sourceId===id){source.canvas=null;source.canvasDiskKey=asset.key;}
+    }
     const saved=unpack(data.state,images),restoredPremium=unpack(data.premium,images);
     const restoredQueue=await reviveQueue(data.queue,images);
     if(!(saved.sources instanceof Map)||!(saved.patches instanceof Map)||!Array.isArray(saved.groups))
@@ -308,6 +325,7 @@ async function loadProjectFile(file,{recovery=false}={}){
     window.MosaicObjects?.reset();
     window.MosaicWorkspace?.reset();
     Object.assign(state,{master:null,rawMaster:null,projectMaterials:[],importedMaterials:[]},saved);
+    installed=true;
     state.localProjectId=typeof data.localProjectId==='string'&&/^[a-z0-9-]{1,80}$/i.test(data.localProjectId)?data.localProjectId:globalThis.crypto?.randomUUID?.()||null;
     // Existing .moz files remain readable, but old full-scene Harmonize
     // history metadata is not retained in the working project.
@@ -334,12 +352,13 @@ async function loadProjectFile(file,{recovery=false}={}){
     }
     state.selectionMask=state.selectionMask||(state.selectionGeometry?null:(state.master?makeCanvas(state.master.width,state.master.height):null));
     premium.restoreProjectState(restoredPremium);
+    core.restoreOptionThumbnails?.(data.ui?.optionThumbnails);
     restoreUI(saved,data.ui);window.dispatchEvent(new Event('mosaic:projectloaded'));void window.MosaicAccount?.startProject(true,data.analytics?.projectId);void window.MosaicAccount?.track('project_opened');
     if(!recovery)window.MosaicRecovery?.markLoaded?.();
     toast(recovery?'Recovered your temporary workspace from this device.':'Project restored, including Groups, options, selections and Master history.');
     return true;
   }catch(error){toast((recovery?'Recovery failed: ':'Open project failed: ')+error.message);return false}
-  finally{window.MozAIPerformance?.end('project-open',diagnostic);fileBusy=false;button.disabled=false;button.innerHTML=old}
+  finally{if(!installed)for(const key of staged)await window.MosaicDiskCache?.releaseStaged?.(key).catch(()=>{});window.MozAIPerformance?.end('project-open',diagnostic);fileBusy=false;button.disabled=false;button.innerHTML=old}
 }
 $('saveProjectBtn').addEventListener('click',()=>void saveProject());
 $('saveCompactProjectBtn')?.addEventListener('click',()=>void saveProject({compact:true}));
