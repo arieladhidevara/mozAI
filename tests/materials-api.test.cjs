@@ -94,3 +94,16 @@ test('ambientCG v3 dimensions are centimeters, zero means unknown',()=>{
   assert.deepEqual(normalize([a])[0].size,{widthM:0.8,heightM:0.8});
   assert.equal(normalize([{...a,dimensions:{width:0,height:0,depth:0}}])[0].size,undefined);
 });
+
+test('material import reads only saved material lists and promotes used imports',()=>{
+  const fs=require('node:fs'),path=require('node:path');
+  const project=fs.readFileSync(path.join(__dirname,'../project-file.js'),'utf8');
+  const ui=fs.readFileSync(path.join(__dirname,'../materials.js'),'utf8');
+  const read=project.slice(project.indexOf('async function readProjectMaterials('),project.indexOf('async function loadProjectFile('));
+  assert.match(read,/data\.state\.projectMaterials/);
+  assert.match(read,/data\.state\.importedMaterials/);
+  assert.doesNotMatch(read,/decodeImages|restoreUI|loadProjectFile|Object\.assign/);
+  assert.match(project,/'projectMaterials','importedMaterials'/);
+  assert.match(ui,/state\.importedMaterials=importedItems\(\)\.filter\(x=>!used\.has\(x\.id\)\)/);
+  assert.match(ui,/new Set\(\[\.\.\.projectItems\(\),\.\.\.importedItems\(\)\]/);
+});

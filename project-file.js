@@ -117,7 +117,7 @@ function projectState(){
     'selectionMask','selectionGeometry','selectionPoints','selectionPaths','selectionTargetPatchId','selectionMode','tool','pendingRevealOnly','serial',
     'draftGroupId','queuedGroupId','selectionGeneration','brushTargetId',
     'undo','redo','zoom','fitZoom','projectTitle','projectTitleManual','brushSize','brushIntensity','maskEditOnly',
-    'markups','chatMessages','copilotSession','chatResult','objectMap','objectMaps','autoObjectSelect','featherEnabled','collapsedCategories','objectCollections','objectSelectionParts','objectReconstruction','cutHistory','sceneVersionCounters','sceneTargetSelections','objectMapLocked','projectMaterials'
+    'markups','chatMessages','copilotSession','chatResult','objectMap','objectMaps','autoObjectSelect','featherEnabled','collapsedCategories','objectCollections','objectSelectionParts','objectReconstruction','cutHistory','sceneVersionCounters','sceneTargetSelections','objectMapLocked','projectMaterials','importedMaterials'
   ];
   const result=Object.fromEntries(fields.map(name=>[name,state[name]]));
   // The working canvas is reconstructed from the immutable Base on load.
@@ -219,6 +219,14 @@ function restoreUI(saved,ui){
   core.updateSourceActions();renderGroups();render();
   window.MosaicSources?.refresh?.();
 }
+// Read only the material lists from the serialized JSON, without decoding any
+// project canvas, restoring Premium state, or replacing the current scene.
+async function readProjectMaterials(file){
+  if(!file||file.size>300000000)throw Error('Project exceeds the supported file size limit.');
+  const data=JSON.parse(await file.text());
+  if(data?.format!==MAGIC||data.version!==VERSION||!data.state||typeof data.state!=='object')throw Error('This file is not a supported .moz project.');
+  return [...(Array.isArray(data.state.projectMaterials)?data.state.projectMaterials:[]),...(Array.isArray(data.state.importedMaterials)?data.state.importedMaterials:[])];
+}
 async function loadProjectFile(file,{recovery=false}={}){
   if(fileBusy||!file)return;
   if(file.size>(recovery?500*1024*1024:300000000)){toast('Project exceeds the supported file size limit.');return false}
@@ -242,7 +250,7 @@ async function loadProjectFile(file,{recovery=false}={}){
     if(!saved.master&&!saved.reference)throw Error('Project contains no images.');
     window.MosaicObjects?.reset();
     window.MosaicWorkspace?.reset();
-    Object.assign(state,{master:null,rawMaster:null,projectMaterials:[]},saved);
+    Object.assign(state,{master:null,rawMaster:null,projectMaterials:[],importedMaterials:[]},saved);
     // Existing .moz files remain readable, but old full-scene Harmonize
     // history metadata is not retained in the working project.
     state.sceneVersionHistory=[];
@@ -287,4 +295,4 @@ $('helpBtn').addEventListener('click',()=>{
   if(!$('helpDialog').open)$('helpDialog').showModal();
 });
 for(const id of ['helpCloseBtn','helpDoneBtn'])$(id).addEventListener('click',()=>$('helpDialog').close());
-window.MosaicProjects={saveProject,loadProjectFile,buildProjectData};
+window.MosaicProjects={saveProject,loadProjectFile,buildProjectData,readProjectMaterials};

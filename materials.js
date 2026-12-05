@@ -53,6 +53,36 @@ function cleanAsset(asset){
   return asset&&typeof asset.id==='string'&&typeof asset.title==='string'&&typeof asset.thumbnail==='string'&&(asset.reference===null||typeof asset.reference==='string')?{id:asset.id,title:asset.title,thumbnail:asset.thumbnail,reference:asset.reference,...(asset.size&&Number.isFinite(asset.size.widthM)&&Number.isFinite(asset.size.heightM)&&asset.size.widthM>0&&asset.size.heightM>0?{size:{widthM:asset.size.widthM,heightM:asset.size.heightM}}:{})}:null;
 }
 function projectItems(){return Array.isArray(state.projectMaterials)?state.projectMaterials.map(cleanAsset).filter(Boolean):[];}
+function importedItems(){return Array.isArray(state.importedMaterials)?state.importedMaterials.map(cleanAsset).filter(Boolean):[];}
+function importableAsset(asset){
+  const clean=cleanAsset(asset);
+  if(!clean||!/^[A-Za-z0-9_-]{1,80}$/.test(clean.id))return null;
+  const hosts=new Set(['ambientcg.com','www.ambientcg.com','acg-img.sfo3.cdn.digitaloceanspaces.com','acg-img.sfo3.digitaloceanspaces.com','acg-media.struffelproductions.com','f003.backblazeb2.com','cdn.polyhaven.com','cdn.polyhaven.org','dl.polyhaven.org','dl.polyhaven.com']);
+  function safe(url){try{const u=new URL(url);return u.protocol==='https:'&&!u.username&&!u.password&&!u.port&&hosts.has(u.hostname)&&/\.(jpe?g|png|webp)$/i.test(u.pathname)}catch{return false}}
+  if(!safe(clean.thumbnail))return null;
+  if(clean.reference&&!safe(clean.reference))clean.reference=null;
+  clean.title=clean.title.slice(0,120);
+  return clean;
+}
+const importButton=$('importMaterialsBtn'),importInput=$('importMaterialsInput');
+importButton.addEventListener('click',()=>importInput.click());
+importInput.addEventListener('change',async()=>{
+  const file=importInput.files?.[0];importInput.value='';
+  if(!file||importButton.disabled)return;
+  const project=state.master,base=state.reference,generation=state.selectionGeneration;
+  importButton.disabled=true;importButton.textContent='Importing…';
+  try{
+    const materials=await window.MosaicProjects.readProjectMaterials(file);
+    if(state.master!==project||state.reference!==base||state.selectionGeneration!==generation){core.toast('Project changed; import materials again.');return;}
+    const used=new Set([...projectItems(),...importedItems()].map(x=>x.id));
+    const incoming=[];
+    for(const value of materials){const asset=importableAsset(value);if(asset&&!used.has(asset.id)){used.add(asset.id);incoming.push(asset)}}
+    if(!incoming.length){core.toast(materials.length?'No new materials to import.':'This project contains no saved materials.');return;}
+    state.importedMaterials=[...incoming,...importedItems()];refreshProject();
+    core.toast('Imported '+incoming.length+' material'+(incoming.length===1?'':'s')+'.');
+  }catch(error){core.toast('Import materials: '+error.message)}
+  finally{importButton.disabled=false;importButton.textContent='＋ Import Materials';}
+});
 function tile(asset){
   const b=document.createElement('button');b.type='button';b.className='material-tile';b.draggable=true;b.title=asset.title+' — click to preview, drag to apply';b.setAttribute('aria-label',asset.title+' — preview flat texture');
   const img=document.createElement('img');img.loading='lazy';img.alt='';img.draggable=false;img.src=imagePath(asset.thumbnail);
@@ -112,11 +142,15 @@ function refreshProject(){
   const items=projectItems();
   $('projectMaterialSection').hidden=!items.length;
   projectGrid.replaceChildren(...items.map(tile));
+  const used=new Set(items.map(x=>x.id)),imported=importedItems().filter(x=>!used.has(x.id));
+  $('importedMaterialSection').hidden=!imported.length;
+  $('importedMaterialGrid').replaceChildren(...imported.map(tile));
 }
 function recordUsed(assets){
   const incoming=(assets||[]).map(cleanAsset).filter(Boolean);if(!incoming.length)return;
   const used=new Set(incoming.map(x=>x.id));
   state.projectMaterials=[...new Map(incoming.map(x=>[x.id,x])).values(),...projectItems().filter(x=>!used.has(x.id))];
+  state.importedMaterials=importedItems().filter(x=>!used.has(x.id));
   refreshProject();
 }
 function setTab(material){
