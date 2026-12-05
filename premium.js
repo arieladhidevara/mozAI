@@ -664,6 +664,10 @@ async function retryCreateCleanup(patchId){
     renderGroups();render();
   }
 }
+const semanticContextCache=window.MozAISemanticContext?.create();
+window.addEventListener?.('mosaic:projectloaded',()=>semanticContextCache?.clear());
+window.addEventListener?.('mosaic:projectreset',()=>semanticContextCache?.clear());
+window.addEventListener?.('mosaic:account',()=>semanticContextCache?.clear());
 async function generateRegion(patchId,regenerate=false){
   const patch=state.patches.get(patchId);
   if(!patch||patch.generating||(!regenerate&&!patch.awaitingResult))return;
@@ -708,9 +712,11 @@ async function generateRegion(patchId,regenerate=false){
       progress.update(24,patch.createObject?'Preparing scene-conditioned placement…':'Understanding the selected object…');
       if(!patch.createObject){
         try{
-          const context=await window.MosaicAuth.request('/api/ai/edit-context',{
-            image:capture.contextImage,prompt:payload.prompt,selectedObjects:capture.selectedObjects,usageOperationId
-          });
+          const input={image:capture.contextImage,prompt:payload.prompt,selectedObjects:capture.selectedObjects};
+          const actor=window.MosaicAccount?.current?.();
+          const scope=actor?.id&&state.reference?JSON.stringify([actor.id,state.selectionGeneration,state.localProjectId||null]):null;
+          const load=()=>window.MosaicAuth.request('/api/ai/edit-context',{...input,usageOperationId});
+          const context=semanticContextCache?await semanticContextCache.resolve(scope,input,load):await load();
           if(context.confidence>=.8&&typeof context.targetObject==='string'&&context.targetObject.trim()){
             payload.targetObject=context.targetObject.trim().slice(0,120);
           }
