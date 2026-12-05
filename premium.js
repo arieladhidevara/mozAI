@@ -1,6 +1,7 @@
 /* Mosaic BYOK — masked AI editing and harmonization with an OpenAI API key. */
 import './generation-pool.js';
 import './object-aware.js';
+import {historyDescriptor,captureHistory} from './response-history.mjs';
 import {assertGeneratedImage,assertGeneratedRegion} from './generated-image.mjs';
 import {alignGeneratedToLockedMask} from './geometry-mask.mjs';
 import {alphaBounds,planCreateAlphaCrop,planCreatePlacement} from './create-alpha.mjs';
@@ -406,10 +407,11 @@ function drawRegionGuides(){
     label.textContent=patch.regionNumber;layer.append(label);
   }
 }
-function resizedFrame(source,w,h){
+function resizedFrame(source,w,h,onFrame=null){
   const out=makeCanvas(w,h),o=out.getContext('2d');
   o.fillStyle='#fff';o.fillRect(0,0,w,h);
   o.drawImage(source,0,0,w,h);
+  onFrame?.(out);
   return out.toDataURL('image/jpeg',.94);
 }
 function transparentEditMask(source,w,h){
@@ -450,7 +452,7 @@ function regionalCropWindow(mask,createObject=false){
   const bottom=Math.min(canvas.height,Math.ceil(bounds.y+bounds.h+context));
   return {x,y,w:Math.max(1,right-x),h:Math.max(1,bottom-y)};
 }
-function cropFrame(source,window,w,h,mask=false){
+function cropFrame(source,window,w,h,mask=false,onFrame=null){
   const frame=makeCanvas(w,h),context=frame.getContext('2d');
   if(mask){
     context.fillStyle='#fff';context.fillRect(0,0,w,h);
@@ -465,6 +467,7 @@ function cropFrame(source,window,w,h,mask=false){
   const sw=window.w/canvas.width*source.width;
   const sh=window.h/canvas.height*source.height;
   context.drawImage(source,sx,sy,sw,sh,0,0,w,h);
+  onFrame?.(frame);
   return frame.toDataURL(mask?'image/png':'image/jpeg',mask?undefined:.94);
 }
 function encodeRegionalCrop(patch){
@@ -478,31 +481,37 @@ function encodeRegionalCrop(patch){
   const editMask=window.MosaicObjects?.generationMask(patch,{excludedGroupIds:snapshot.excludedGroupIds})||visualMask;
   const region=regionalCropWindow(editMask,Boolean(patch.createObject));
   const collage=snapshot.image,base=state.reference||premium.initialMaster||state.master;
+  const trackHistory=!patch.createObject&&new URLSearchParams(location.search).get('imageApi')==='responses'&&Boolean(globalThis.crypto?.subtle);
   for(const maxDimension of [1152,960,768]){
+    const frames={},capture=name=>trackHistory?(frame=>{frames[name]=frame}):null;
     const contextScale=Math.min(1,maxDimension/Math.max(canvas.width,canvas.height));
     const scale=Math.max(128/Math.min(region.w,region.h),Math.min(1,maxDimension/Math.max(region.w,region.h)));
     const w=Math.max(128,Math.round(region.w*scale));
     const h=Math.max(128,Math.round(region.h*scale));
     const payload={
-      collage:cropFrame(collage,region,w,h),
-      mask:cropFrame(editMask,region,w,h,true),
+      collage:cropFrame(collage,region,w,h,false,capture('target')),
+      mask:cropFrame(editMask,region,w,h,true,capture('mask')),
       quality:premium.settings.regionQuality,
       projectPrompt:premium.projectPrompt,
       prompt:patch.prompt,
       ...(patch.createObject?{createObject:true,placementGuide:editContextPreview(collage,visualMask,region)}:{}),
       targetObject:patch.objectMapParts?.map(part=>part.label).join(', ').slice(0,120)||patch.objectLabel||group?.objectName||group?.objectLabel||(group?.manualName?group.name:(group?.category&&group.category!=='Region'?group.category:'')),
       crop:{x:region.x,y:region.y,width:region.w,height:region.h,imageWidth:canvas.width,imageHeight:canvas.height},
-      context:resizedFrame(collage,Math.max(128,Math.round(canvas.width*contextScale)),Math.max(128,Math.round(canvas.height*contextScale))),
+      context:resizedFrame(collage,Math.max(128,Math.round(canvas.width*contextScale)),Math.max(128,Math.round(canvas.height*contextScale)),capture('context')),
       regions:annotationNotes(patch.id),
       references:patch.referenceImages||[]
     };
     {
       const baseScale=Math.min(1,maxDimension/Math.max(base.width,base.height));
-      payload.base=resizedFrame(base,Math.max(128,Math.round(base.width*baseScale)),Math.max(128,Math.round(base.height*baseScale)));
+      payload.base=resizedFrame(base,Math.max(128,Math.round(base.width*baseScale)),Math.max(128,Math.round(base.height*baseScale)),capture('base'));
     }
-    if(JSON.stringify(payload).length<3550000)return {payload,region,visibleMask:visualMask,collage,
-      contextImage:editContextPreview(collage,visualMask,region),
-      selectedObjects:patch.objectMapParts?.map(part=>part.label).slice(0,64)||[payload.targetObject].filter(Boolean)};
+    if(JSON.stringify(payload).length<3550000){
+      const descriptor=trackHistory?historyDescriptor(window.MosaicObjects?.orderedGroups()||state.groups,state.patches,snapshot.excludedGroupIds,payload.crop):null;
+      const history=descriptor?captureHistory(descriptor,frames):null;
+      return {payload,region,visibleMask:visualMask,collage,history,
+        contextImage:editContextPreview(collage,visualMask,region),
+        selectedObjects:patch.objectMapParts?.map(part=>part.label).slice(0,64)||[payload.targetObject].filter(Boolean)};
+    }
   }
   throw Error('Selection crop is too large. Try fewer reference images or a smaller Base.');
 }
@@ -680,6 +689,8 @@ async function generateRegion(patchId,regenerate=false){
       progress.update(20,'Checking OpenAI connection…');
       if(!await window.MosaicAuth.ensure())throw Error('OpenAI API key entry canceled.');
       const {payload,region,visibleMask}=capture;
+      const history=await capture.history;
+      if(history)payload.imageHistory=history;
       progress.highlight(visibleMask);
       progress.update(24,patch.createObject?'Preparing scene-conditioned placement…':'Understanding the selected object…');
       if(!patch.createObject){

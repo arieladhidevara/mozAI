@@ -65,7 +65,7 @@ function usageRow(g){
    ({edit:'Masking',master:'Master',harmonize:'Harmonize',sam3:'SAM3',chat:'AI chat','object-map':'Object map'})[g.operation]||g.operation;
  const oldController=g.operation==='edit-context'&&String(g.model).startsWith('gpt-5.4-mini');
  const image=String(g.model||'').startsWith('gpt-image-');
- const reasons={1:'First / no saved ID',2:'Context changed',3:'Expired',4:'Invalid ID',5:'Scope changed',6:'Provider rejected'};
+ const reasons={1:'First / no saved ID',2:'Context changed',3:'Expired',4:'Invalid ID',5:'Scope changed',6:'Provider rejected',7:'New history state'};
  const fields=['crop position / operation','local crop','base','composition','placement','markup','mask','references'];
  const differences=fields.filter((_,i)=>(d.anchor_changed_fields||0)&(1<<i));
  const reason=differences.length?differences.join(', ')+' changed':reasons[d.anchor_miss_reason];

@@ -322,3 +322,45 @@ test('anchor diagnostics distinguish missing, changed, expired and rejected scop
  assert.equal(r.selectAnchor(req,[legacy],parts,tag).reason,0);
  assert.equal(r.selectAnchor(req,[legacy],changed,changedTag).reason,2);
 });
+
+test('history branches reuse the signed state and raw-frame guards independently of JPEG/PNG encoding',async t=>{
+ const store=require('../lib/data-store');
+ const original=global.fetch,oldStart=store.startGeneration,oldFinish=store.finishGeneration,requests=[];
+ t.after(()=>{global.fetch=original;store.startGeneration=oldStart;store.finishGeneration=oldFinish});
+ store.startGeneration=async()=>({id:'record'});store.finishGeneration=async()=>{};
+ let roots=0;
+ global.fetch=async(url,options)=>{
+  const body=JSON.parse(options.body);requests.push(body);
+  if(!body.tools)return {ok:true,json:async()=>({id:'resp_history'+(++roots),status:'completed'})};
+  return {ok:true,json:async()=>({output:[{type:'image_generation_call',status:'completed',result:'mock-image'}]})};
+ };
+ const guard=(w,h,p)=>({width:w,height:h,pixels:p.repeat(64)});
+ const h=(id,p='a')=>({version:1,stateId:id.repeat(64),guards:{target:guard(256,256,p),base:guard(512,384,'b'),context:guard(256,256,p),mask:guard(256,256,'c')}});
+ const r=request({projectId:'123e4567-e89b-42d3-a456-426614174000',imageApi:'responses',context:collage,crop:{x:0,y:0,width:256,height:256,imageWidth:512,imageHeight:384},imageHistory:h('1')});
+ r.account={id:'test-user',environment:'test',role:'admin'};
+ const originalState=await generate(r,true);
+ assert.equal(originalState.usageDetails.history_lookup,1);
+ assert.equal(originalState.usageDetails.anchor_miss_reason,7);
+ assert.equal(originalState.imageContextAnchor.split('.')[5],'1'.repeat(64));
+ r.body.imageHistory=h('2','d');r.body.imageContextAnchors=[];
+ const option2=await generate(r,true);
+ assert.equal(roots,2);
+ r.body.imageHistory=h('3','e');r.body.imageContextAnchors=[];
+ const option3=await generate(r,true);
+ assert.equal(roots,3);
+ // Return to Option 2. Even if the image container bytes differ, identical
+ // raw pixel guards and signed history reuse the exact root for Option 2.
+ const recoded=Buffer.from(collage.split(',')[1],'base64');recoded[40]=42;
+ r.body.collage='data:image/png;base64,'+recoded.toString('base64');
+ r.body.imageHistory=h('2','d');r.body.imageContextAnchors=[option3.imageContextAnchor,option2.imageContextAnchor,originalState.imageContextAnchor];
+ r.body.prompt='Alternative finish';
+ const option4=await generate(r,true);
+ assert.equal(roots,3);assert.equal(option4.contextReused,true);
+ assert.equal(requests.at(-1).previous_response_id,'resp_history2');
+ r.body.imageHistory=h('1');const back=await generate(r,true);
+ assert.equal(back.contextReused,true);assert.equal(requests.at(-1).previous_response_id,'resp_history1');
+ // Same option ID but altered raw pixels: guard forces a new anchor.
+ r.body.imageHistory=h('2','f');const painted=await generate(r,true);
+ assert.equal(painted.contextReused,false);assert.equal(roots,4);
+ assert.equal(painted.usageDetails.anchor_changed_fields,10);
+});
