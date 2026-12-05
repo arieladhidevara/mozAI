@@ -31,9 +31,11 @@ test('image generation request contract',async t=>{
       assert.equal(sent.output_format,'jpeg');assert.equal(sent.output_compression,100);assert.equal(sent.n,1);
       assert.deepEqual(Object.keys(sent).sort(),['images','mask','model','n','output_compression','output_format','prompt','quality','size']);
     });
-    await t.test(`Harmonize ${quality} sends only the current composition`,async()=>{
+    await t.test(`Harmonize ${quality} sends current composition plus geometry-only Base by default`,async()=>{
       await generate(request({base,quality,preserveOriginalGeometry:false,projectPrompt:'Use brown wood',regions:[{color:'#ff0000',prompt:'Brown wall'}]}),false);
-      assert.equal(sent.quality,quality);assert.deepEqual(sent.images,[{image_url:collage}]);
+      assert.equal(sent.quality,quality);assert.deepEqual(sent.images,[{image_url:collage},{image_url:base}]);
+      assert.match(sent.prompt,/original Base for camera, perspective and unchanged architectural edges ONLY/);
+      assert.match(sent.prompt,/Ignore all its colors, materials, lighting, textures and outdated object silhouettes/);
       assert.match(sent.prompt,/CURRENT VISIBLE COMPOSITION/);
       assert.match(sent.prompt,/painted colors, hue, saturation/);
       assert.doesNotMatch(sent.prompt,/Brown wall|Use brown wood|Image 2 is the aligned original Base/);
@@ -62,8 +64,15 @@ test('image generation request contract',async t=>{
   await t.test('Harmonize optional references cannot override current choices by default',async()=>{
     const reference=image(384,384);
     await generate(request({references:[reference]}),false);
-    assert.deepEqual(sent.images,[{image_url:collage},{image_url:reference}]);
+    assert.deepEqual(sent.images,[{image_url:collage},{image_url:base},{image_url:reference}]);
     assert.match(sent.prompt,/current composition always wins unless the TASK explicitly requests/);
+  });
+  await t.test('Harmonize omits Base after substantial active geometry changes',async()=>{
+    const reference=image(384,384);
+    await generate(request({useBaseGeometryReference:false,references:[reference]}),false);
+    assert.deepEqual(sent.images,[{image_url:collage},{image_url:reference}]);
+    assert.doesNotMatch(sent.prompt,/Image 2 is the original Base/);
+    assert.match(sent.prompt,/CURRENT VISIBLE COMPOSITION/);
   });
   await t.test('composition chat sends latest collage, Base, markup and style references in order',async()=>{
     const markup=image(256,256),reference=image(384,384);
