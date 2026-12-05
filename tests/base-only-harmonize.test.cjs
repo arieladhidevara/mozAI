@@ -83,7 +83,7 @@ test('Saving .moz keeps Base once and reconstructs its working dimensions',()=>{
   assert.equal(saved.reference,base);
   assert.equal(saved.baseWorkingSize.width,2400);
   assert.equal(saved.baseWorkingSize.height,1800);
-  assert.ok(source.includes('Object.assign(state,{master:null,rawMaster:null},saved)'));
+  assert.ok(source.includes('Object.assign(state,{master:null,rawMaster:null,projectMaterials:[],importedMaterials:[]},saved)'));
 });
 
 
