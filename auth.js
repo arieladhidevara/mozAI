@@ -73,7 +73,7 @@ async function ensure(){
   return false;
 }
 // Session-only opaque reference; never save it into .moz projects or persistent browser storage.
-let baseReference=null;
+let baseReference=null,lastPrimaryRequest=null;
 async function request(path,body={}){
   if(!/^\/api\/ai\/(?:master|edit|edit-context|harmonize|classify|option-name|object-map|chat|benchmark-object-map|object-intent|scene-intent|sam3)$/.test(path))throw Error('Unsupported AI request.');
   if(!await ensure())throw Error('Connect your OpenAI API key in your profile.');
@@ -85,6 +85,7 @@ async function request(path,body={}){
   const usageOperationId=body.usageOperationId||crypto.randomUUID();
   const primary=/^\/api\/ai\/(master|edit|harmonize)$/.test(path);
   const requestId=primary?(body.requestId||crypto.randomUUID()):undefined;
+  if(primary)lastPrimaryRequest={actor,projectId,operation:path.split('/').at(-1),requestId};
   const common={...body,projectId,usageOperationId,...(primary?{requestId}:{}),...(saved?.token?{baseImageReference:saved.token}:{})};
   let result;
   if(saved?.handle&&path!=='/api/ai/master'){
@@ -96,6 +97,7 @@ async function request(path,body={}){
       if(window.MosaicAccount.current()?.id!==actor||await window.MosaicAccount.projectId()!==projectId)throw Error('Project changed before the Base could be resent.');
       baseReference=null;
       const fallback={...common,requestId:crypto.randomUUID()};delete fallback.baseImageReference;
+      if(lastPrimaryRequest?.requestId===requestId)lastPrimaryRequest={...lastPrimaryRequest,requestId:fallback.requestId};
       result=await window.MosaicAccount.request(path,{method:'POST',body:fallback});
     }
   }else result=await window.MosaicAccount.request(path,{method:'POST',body:common});
@@ -104,6 +106,11 @@ async function request(path,body={}){
   }
   if(result.generationId)window.dispatchEvent(new CustomEvent('mosaic:generation',{detail:{recorded:result.usageRecorded}}));
   return result;
+}
+async function lastGenerationStatus(){
+  const ref=lastPrimaryRequest;
+  if(!ref||ref.actor!==window.MosaicAccount.current()?.id||ref.projectId!==await window.MosaicAccount.projectId())return null;
+  return window.MosaicAccount.request('/api/activity',{method:'POST',body:{action:'generation_status',projectId:ref.projectId,operation:ref.operation,requestId:ref.requestId}});
 }
 form.addEventListener('submit',async event=>{
   event.preventDefault();
@@ -137,6 +144,6 @@ $('apiKeyRemoveBtn').addEventListener('click',async()=>{
 button.addEventListener('click',async()=>{if(await window.MosaicAccount.ensure())openKeyDialog()});
 window.addEventListener('mosaic:managekey',async()=>{if(await window.MosaicAccount.ensure())openKeyDialog()});
 window.addEventListener('mosaic:account',event=>{if(event.detail.user)void promptForKeyAtEntry();else {baseReference=null;clear()}});
-window.MosaicAuth={clear,restore,ensure,request,status:()=>restore(),isReady:()=>connected};
+window.MosaicAuth={lastGenerationStatus,clear,restore,ensure,request,status:()=>restore(),isReady:()=>connected};
 updateButton();
 void window.MosaicAccount.ready().then(()=>promptForKeyAtEntry());
