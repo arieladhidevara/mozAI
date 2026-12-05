@@ -248,6 +248,19 @@
       delete item.diskKey;
     }
   }
+  // Staging never mutates the currently open project. If import fails, the
+  // caller removes only these newly written blobs.
+  async function stageBlob(blob){
+    if(!cacheAvailable||!initialized||!blob||bytes+blob.size>MAX_BYTES)return null;
+    const id=workspaceId+':'+crypto.randomUUID();
+    bytes+=blob.size;
+    try{await write({id,workspaceId,blob,size:blob.size,createdAt:Date.now()});return id;}
+    catch(error){bytes=Math.max(0,bytes-blob.size);throw error;}
+  }
+  async function releaseStaged(id){
+    const record=await read(id);if(!belongs(record))return;
+    await remove(id);bytes=Math.max(0,bytes-record.size);
+  }
   function invalidateSource(id) {
     core.releaseSourceTexture?.(id);
   }
@@ -336,7 +349,7 @@
       throttle('IndexedDB cache unavailable: '+String(error?.message||error));
     }
   }
-  window.MosaicDiskCache={ensure,hydrateArchive,fillRegistry,pause,sweep,schedule,
+  window.MosaicDiskCache={ensure,hydrateArchive,fillRegistry,pause,sweep,schedule,stageBlob,releaseStaged,
     clearWorkspace,stats};
   window.addEventListener('mosaic:projectloaded',()=>{projectEpoch++;schedule();});
   window.addEventListener('mosaic:projectreset',()=>{projectEpoch++;schedule();});
