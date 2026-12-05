@@ -30,7 +30,7 @@ function table(host,rows){
   const fields=Object.keys(rows[0]).filter(key=>!key.startsWith('_')),wrap=element('div',undefined,'admin-table-wrap'),t=element('table'),head=element('thead'),header=element('tr'),body=element('tbody');
   fields.forEach(key=>header.append(element('th',key.replaceAll('_',' '))));if(['users','user','invitations'].includes(view))header.append(element('th','Action'));head.append(header);
   for(const row of rows){
-    const tr=element('tr');for(const key of fields){let value=row[key];if(value===null||value===undefined)value='—';else if(typeof value==='boolean')value=value?'On':'Off';tr.append(element('td',String(value)))}
+    const tr=element('tr');for(const key of fields){let value=row[key];if(value===null||value===undefined)value='—';else if(typeof value==='boolean')value=value?'On':'Off';const cell=element('td',String(value));if(row._details)cell.title=row._details;tr.append(cell)}
     if(view==='users'||view==='user'){
       const td=element('td'),button=element('button',view==='users'?'View projects':'View edits','btn btn-outline compact');
       button.onclick=()=>{view=view==='users'?'user':'project';detailId=view==='user'?(row._id||row.user_id||row.id):row.id;page=1;void load()};
@@ -57,19 +57,21 @@ function usageRow(g){
    ({edit:'Masking',master:'Master',harmonize:'Harmonize',sam3:'SAM3',chat:'AI chat','object-map':'Object map'})[g.operation]||g.operation;
  const oldController=g.operation==='edit-context'&&String(g.model).startsWith('gpt-5.4-mini');
  const image=String(g.model||'').startsWith('gpt-image-');
- const reasons={0:'Matched',1:'No anchor received',2:'Context changed',3:'Expired',4:'Invalid token',5:'Account/project/key mismatch',6:'Provider rejected old anchor'};
- const fields=['Crop coordinates / operation','Local crop','Original base','Full composition','Placement guide','Markup','Active mask','References'];
+ const reasons={1:'First / no saved ID',2:'Context changed',3:'Expired',4:'Invalid ID',5:'Scope changed',6:'Provider rejected'};
+ const fields=['crop position / operation','local crop','base','composition','placement','markup','mask','references'];
  const differences=fields.filter((_,i)=>(d.anchor_changed_fields||0)&(1<<i));
- const miss=d.anchor_miss_reason==null?'—':(reasons[d.anchor_miss_reason]||'Unknown')+(differences.length?': '+differences.join(', '):'');
+ const reason=differences.length?differences.join(', ')+' changed':reasons[d.anchor_miss_reason];
+ const session=d.context_reused===1?'Reused':d.context_reused===0&&response&&image?'New'+(reason?' · '+reason:''):phase===1?'New anchor':'—';
  const cached=d.input_tokens_details?.cached_tokens??d.cached_tokens??(Number.isSafeInteger(d.input_tokens_details?.cached_image_tokens)&&Number.isSafeInteger(d.input_tokens_details?.cached_text_tokens)?d.input_tokens_details.cached_image_tokens+d.input_tokens_details.cached_text_tokens:null);
- return {created_at:g.created_at,edit_type:oldController&&!phase?'Response controller (legacy)':operation,
-  status:g.status,quality:g.quality,model:g.model,api:response||oldController?'Responses':image?'Direct / legacy':'—',
-  session:d.context_reused===1?'Reused':d.context_reused===0&&response&&image?'New':phase===1?'New anchor':'—',
-  anchor_reason:miss,anchor_candidates:prettyNumber(d.anchor_candidates),
-  input_tokens:prettyNumber(g.input_tokens),cached_input_tokens:prettyNumber(cached),output_tokens:prettyNumber(g.output_tokens),total_tokens:prettyNumber(g.total_tokens),
-  estimated_cost_usd:g.estimated_cost_usd==null?'Unreported':prettyMoney(g.estimated_cost_usd),
-  cost_basis:g.estimated_cost_usd==null?'Unknown':d.cost_upper_estimate===1?'Standard rates; cache unknown':'Reported usage estimate',
-  duration_ms:g.duration_ms??'—'};
+ const type=oldController&&!phase?'Response controller (legacy)':operation;
+ const api=response||oldController?'Responses':image?'Direct / legacy':'';
+ const usage=prettyNumber(g.total_tokens);
+ const cost=g.estimated_cost_usd==null?'Unreported':prettyMoney(g.estimated_cost_usd)+(d.cost_upper_estimate===1?' (standard rates)':'');
+ return {time:g.created_at,action:type+(g.status&&g.status!=='success'?' · '+g.status:'')+(image&&g.quality?' · '+g.quality:''),
+  model:g.model,session:api?(api+(session!=='—'?' · '+session:'')):session,
+  tokens:usage,cached:prettyNumber(cached),estimated_cost:cost,
+  duration:g.duration_ms==null?'—':(g.duration_ms/1000).toFixed(2)+'s',
+  _details:'Status: '+(g.status||'—')+' | Input: '+prettyNumber(g.input_tokens)+' | Output: '+prettyNumber(g.output_tokens)+' | Cached: '+prettyNumber(cached)+' | Anchor candidates: '+prettyNumber(d.anchor_candidates)+' | Cost basis: '+(g.estimated_cost_usd==null?'Unreported':d.cost_upper_estimate===1?'Standard rates; cache unknown':'Reported usage estimate')};
 }
 function metrics(host,values){
   const grid=element('div',undefined,'admin-metrics');
