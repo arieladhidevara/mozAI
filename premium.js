@@ -412,6 +412,21 @@ function resizedFrame(source,w,h){
   o.drawImage(source,0,0,w,h);
   return out.toDataURL('image/jpeg',.94);
 }
+// Base is immutable; source editing replaces state.reference with a new canvas.
+ // Cache only that stable asset, never a mutable composition or draft.
+const baseFrameCache=new WeakMap();
+function encodedBaseFrame(source,w,h){
+  if(source!==state.reference)return resizedFrame(source,w,h);
+  let frames=baseFrameCache.get(source);
+  if(!frames){frames=new Map();baseFrameCache.set(source,frames);}
+  const key=w+'x'+h;
+  if(frames.has(key))return frames.get(key);
+  const encoded=resizedFrame(source,w,h);
+  // Bound derived encodings only, not project options or history.
+  if(frames.size>=6)frames.delete(frames.keys().next().value);
+  frames.set(key,encoded);
+  return encoded;
+}
 function transparentEditMask(source,w,h){
   const out=makeCanvas(w,h),m=out.getContext('2d');
   m.fillStyle='#fff';m.fillRect(0,0,w,h);
@@ -431,7 +446,7 @@ function encodeRequest(prompt,patch=null,masterSource=null,extraReferences=[],ma
     const w=Math.max(128,Math.round(canvas.width*scale)),h=Math.max(128,Math.round(canvas.height*scale));
     const payload={collage:resizedFrame(collage,w,h),quality:patch?premium.settings.regionQuality:premium.settings.harmonizeQuality,
       projectPrompt:premium.projectPrompt,prompt,regions:annotationNotes(patch?.id),references:patch?.referenceImages||extraReferences};
-    payload.base=resizedFrame(state.reference||premium.initialMaster||state.master,w,h);
+    payload.base=encodedBaseFrame(state.reference||premium.initialMaster||state.master,w,h);
     if(markupSource)payload.markup=resizedFrame(markupSource,w,h);
     if(patch){
       payload.mask=transparentEditMask(core.fullPatchMask(patch),w,h);
@@ -498,7 +513,7 @@ function encodeRegionalCrop(patch){
     };
     {
       const baseScale=Math.min(1,maxDimension/Math.max(base.width,base.height));
-      payload.base=resizedFrame(base,Math.max(128,Math.round(base.width*baseScale)),Math.max(128,Math.round(base.height*baseScale)));
+      payload.base=encodedBaseFrame(base,Math.max(128,Math.round(base.width*baseScale)),Math.max(128,Math.round(base.height*baseScale)));
     }
     if(JSON.stringify(payload).length<3550000)return {payload,region,visibleMask:visualMask,collage,
       contextImage:editContextPreview(collage,visualMask,region),
@@ -1505,7 +1520,7 @@ function encodeMasterRequest(prompt,referenceImages){
   for(const maxSize of [1280,1080,900]){
     const factor=Math.min(1,maxSize/Math.max(base.width,base.height));
     const w=Math.max(128,Math.round(base.width*factor)),h=Math.max(128,Math.round(base.height*factor));
-    const encoded=resizedFrame(base,w,h);
+    const encoded=encodedBaseFrame(base,w,h);
     const payload={base:encoded,collage:encoded,quality:'high',projectPrompt:prompt,prompt,references:referenceImages,regions:[]};
     if(JSON.stringify(payload).length<3550000)return payload;
   }
