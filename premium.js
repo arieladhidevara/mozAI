@@ -1213,6 +1213,17 @@ async function openHarmonize(){
   $('harmonizeDialog').querySelector('h2').textContent='Harmonize object options';
   showDialog('harmonizeDialog');
 }
+// Retained geometry history signals that original Base silhouettes may be stale.
+// Even when a historical Option is inactive, Image 1 remains the only authority
+// for the user's currently selected geometry; never resurrect an older Option.
+function harmonizeHasGeometryEdits(){
+  if(state.groups.some(group=>group.createdLocally||group.createdViaAI||
+    group.objectRemoved||group.geometryVersion>0))return true;
+  if(state.objectReconstruction?.events?.some(event=>['shape','remove'].includes(event.operation)))return true;
+  return [...state.patches.values()].some(patch=>patch.createObject||
+    ['create','shape','remove'].includes(patch.editMode)||patch.localCutoutRemoval||
+    patch.geometryObjectMask||patch.corners?.length||patch.createdResize);
+}
 async function harmonizeWithAI(prompt){
   if(!await window.MosaicAuth.ensure())return;
   if(!state.master){toast('Upload Base first.');return;}
@@ -1226,21 +1237,38 @@ async function harmonizeWithAI(prompt){
   const baseAtRequest=state.master;
   const referenceAtRequest=state.reference;
   const generationAtRequest=state.selectionGeneration;
-  const choices=state.groups.map(g=>[g.id,g.active,g.patchIds.length]);
+  const choices=state.groups.map(g=>[g.id,g.active,g.patchIds.length,core.groupChoiceVersion(g)]);
+  const compositionChanged=()=>state.selectionGeneration!==generationAtRequest||state.master!==baseAtRequest
+    ||state.reference!==referenceAtRequest||state.groups.length!==choices.length
+    ||choices.some(([id,active,length,version])=>{
+      const g=state.groups.find(g=>g.id===id);
+      return !g||g.active!==active||g.patchIds.length!==length||core.groupChoiceVersion(g)!==version;
+    });
   let finalImage;
   try{
     progress.update(16,'Preparing reference images…');
     const references=await prepareReferenceImages(getReferenceFiles('harmonize'));
+    // Active Options may have been compacted to disk. Never send an incomplete frame.
+    for(const g of state.groups){
+      if(!g.active||g.objectMapBatch||g.mergedInto||g.cutArchived||g.reconstructionHidden)continue;
+      const patch=state.patches.get(g.active);
+      if(patch?.localCutoutRemoval||patch?.createCleanupPending)continue;
+      const source=patch&&state.sources.get(patch.sourceId);
+      if(!source)throw Error('An active Option image is missing. Restore it before Harmonize.');
+      if(!source.canvas)await window.MosaicDiskCache.ensure(source,'canvas');
+      if(!source.canvas)throw Error('An active Option image could not be loaded.');
+    }
+    if(compositionChanged())throw Error('The composition changed while preparing Harmonize. Try again.');
+    const snapshot=currentComposite();
+    const payload=encodeRequest(prompt,null,snapshot,references);
+    // Old region prompts can contradict the manually painted or adjusted active pixels.
+    payload.regions=[];
+    payload.hasGeometryEdits=harmonizeHasGeometryEdits();
     progress.update(30,'OpenAI is harmonizing the current composition…');
-    const answer=await window.MosaicAuth.request('/api/ai/harmonize',encodeRequest(prompt,null,null,references));
+    const answer=await window.MosaicAuth.request('/api/ai/harmonize',payload);
     progress.update(82,'Decoding harmonized result…');
     finalImage=await fromGeneratedJPEG(answer.image);
-    if(state.selectionGeneration!==generationAtRequest||state.master!==baseAtRequest
-      ||state.reference!==referenceAtRequest
-      ||choices.some(([id,active,length])=>{
-        const g=state.groups.find(g=>g.id===id);
-        return !g||g.active!==active||g.patchIds.length!==length;
-      })||state.groups.length!==choices.length){
+    if(compositionChanged()){
       progress.done('Project changed during generation; existing Options were kept.');
       toast('Harmonize finished but the project changed. Generate again for the latest design.');
       return;

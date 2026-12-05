@@ -142,3 +142,45 @@ test('Original object-map waiter resumes after the first mapping is prepared',as
   await request;
   assert.equal(resolved,true);
 });
+
+test('Harmonize sends the current active pixels and rejects an in-place paint during generation',async()=>{
+  const master=image(),snapshot=image(),source={canvas:null},group={id:'wall',active:'paint',patchIds:['paint']};
+  const state={master,reference:master,selectionGeneration:1,groups:[group],patches:new Map([['paint',{sourceId:'painted'}]]),sources:new Map([['painted',source]])};
+  let version=1,applied=0,encoded=null,loaded=0;
+  const button={disabled:false},ctx=vm.createContext({
+    state,core:{groupChoiceVersion:()=>version},$ :()=>button,
+    toast(){},message(){},clearReferenceFiles(){},getReferenceFiles:()=>[],prepareReferenceImages:async()=>[],
+    beginAIProgress:()=>({update(){},done(){},fail(error){throw Error(error)}}),
+    currentComposite:()=>{assert.equal(source.canvas,snapshot);return snapshot},
+    encodeRequest:(prompt,patch,frame)=>{encoded=frame;return {regions:[{prompt:'Old color'}]}},
+    fromGeneratedJPEG:async()=>snapshot,premium:{},
+    window:{MosaicDiskCache:{ensure:async(s)=>{loaded++;s.canvas=snapshot}},
+      MosaicAuth:{ensure:async()=>true,request:async(path,payload)=>{
+        assert.equal(path,'/api/ai/harmonize');assert.equal(payload.regions.length,0);
+        assert.equal(payload.hasGeometryEdits,false);
+        version++;return {image:'mock'};
+      }},MosaicSceneVersions:{apply:async()=>{applied++;return {objectCount:1}}}}
+  });
+  vm.runInContext(section(premium,'function harmonizeHasGeometryEdits(','function getMasterVersions()'),ctx);
+  await ctx.harmonizeWithAI('Refine lighting');
+  assert.equal(loaded,1);assert.equal(encoded,snapshot);assert.equal(applied,0);
+  assert.equal(group.active,'paint');assert.equal(button.disabled,false);
+});
+
+test('Harmonize detects retained Create and shape history without counting appearance edits',()=>{
+  const group={id:'wall',active:'wall-option'};
+  const patch={bbox:{x:0,y:0,w:80,h:80},paintColor:'#2233ff',colorAdjustment:{hue:20}};
+  const state={groups:[group],patches:new Map([['wall-option',patch]])};
+  const ctx=vm.createContext({state});
+  vm.runInContext(section(premium,'function harmonizeHasGeometryEdits(','async function harmonizeWithAI('),ctx);
+  assert.equal(ctx.harmonizeHasGeometryEdits(),false,'paint is appearance only');
+  state.patches.set('inactive-shape',{editMode:'shape',bbox:{x:0,y:0,w:1,h:1}});
+  assert.equal(ctx.harmonizeHasGeometryEdits(),true,'any retained shape history counts');
+  state.patches.delete('inactive-shape');
+  group.createdViaAI=true;
+  assert.equal(ctx.harmonizeHasGeometryEdits(),true,'Create counts');
+  group.createdViaAI=false;patch.corners=[{x:1,y:1}];
+  assert.equal(ctx.harmonizeHasGeometryEdits(),true,'transform counts');
+  delete patch.corners;state.objectReconstruction={events:[{operation:'remove'}]};
+  assert.equal(ctx.harmonizeHasGeometryEdits(),true,'removal history counts');
+});
