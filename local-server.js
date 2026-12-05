@@ -126,6 +126,8 @@ const publicFiles = new Set([
   'mask-bounds.js',
   'mask-bounds-worker.js',
   'project-recovery.js',
+  'optional-modules.js',
+  'onboarding-guide.js',
   'image-disk-cache.js',
   'assets/mosaic-logo.svg',
 ]);
