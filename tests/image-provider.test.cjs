@@ -223,12 +223,12 @@ test('Responses anchors are scoped to exact inputs, project, user, key and expir
   const body=JSON.parse(options.body);requests.push(body);
   const usage={input_tokens:2000,output_tokens:20,input_tokens_details:{cached_tokens:1000}};
   if(!body.tools)return {ok:true,json:async()=>({id:'resp_root'+(++roots),status:'completed',usage})};
-  return {ok:true,json:async()=>({id:'resp_child'+requests.length,status:'completed',usage,output:[{type:'image_generation_call',status:'completed',result:'mock-image'}]})};
+  return {ok:true,json:async()=>({id:'resp_child'+requests.length,status:'completed',usage,tool_usage:{image_gen:{input_tokens:1200,output_tokens:300,total_tokens:1500,input_tokens_details:{image_tokens:1000,text_tokens:200},cached_tokens:900,cached_tokens_details:{cached_image_tokens:800,cached_text_tokens:100}}},output:[{type:'image_generation_call',status:'completed',result:'mock-image'}]})};
  };
  const r=request({projectId:'123e4567-e89b-42d3-a456-426614174000',imageApi:'responses'});
  r.account={id:'test-user',environment:'test',role:'admin'};
  const first=await generate(r,true);
- assert.equal(roots,1);assert.equal(first.usage,null);assert.equal(first.contextReused,false);
+ assert.equal(roots,1);assert.equal(first.usage.total_tokens,1500);assert.equal(first.usageDetails.image_usage_source,1);assert.equal(first.usageDetails.cache_cost_known,1);assert.equal(first.contextReused,false);
  assert.equal(requests[0].input[0].content[0].image_url,collage);
  assert.equal(requests[0].store,true);assert.equal(requests[1].store,false);
  assert.equal(requests[1].previous_response_id,'resp_root1');
