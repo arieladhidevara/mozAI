@@ -40,3 +40,9 @@ body>img.material-drag-ghost{display:block!important;position:fixed!important;wi
 body.material-dragging{cursor:grabbing}
 
 .material-credit{display:block;font-size:10px;color:var(--muted,#aaa);text-align:center;margin:12px 0 8px;line-height:1.5}.material-credit a{color:inherit;text-decoration:underline}
+
+/* The thumbnail must receive the actual touch, not the scrollable parent. */
+#inspectorPanel .material-tile img{pointer-events:auto!important;touch-action:none!important;-webkit-user-drag:none}
+#inspectorPanel .material-tile .material-touch-handle{pointer-events:auto!important;touch-action:none!important}
+#inspectorPanel .material-tile{touch-action:pan-y!important}
+#inspectorPanel .material-tile>span:not(.material-touch-handle){touch-action:pan-y}

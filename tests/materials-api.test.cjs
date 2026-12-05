@@ -52,3 +52,13 @@ test('unified catalog keeps descriptive names, matches tags, and never mixes ass
   assert.equal(polyColor({nor_gl:{'1k':{jpg:{url}}}}),null);
   assert.equal(combineMaterials([{id:'Wood001',title:'Wood 001'}],p,'walnut')[0].id,'ph_walnut_veneer');
 });
+
+test('touch starts on the material thumbnail, not only the small handle, and movement survives capture changes',()=>{
+  const fs=require('node:fs'),path=require('node:path');
+  const js=fs.readFileSync(path.join(__dirname,'../materials.js'),'utf8');
+  const css=fs.readFileSync(path.join(__dirname,'../materials.css'),'utf8');
+  assert.doesNotMatch(js,/e\.pointerType!=='mouse'&&!e\.target\.closest/);
+  assert.match(js,/document\.addEventListener\('pointermove'/);
+  assert.match(js,/document\.addEventListener\('pointerup'/);
+  assert.match(css,/\.material-tile img\{pointer-events:auto!important;touch-action:none!important/);
+});

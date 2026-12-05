@@ -17,7 +17,7 @@ async function resolveFlat(asset){
   })().catch(error=>{resolvedAssets.delete(asset.id);throw error}));
   return resolvedAssets.get(asset.id);
 }
-let loaded=false,requestVersion=0,offset=0,searchTimer=null,drag=null,hover=null,previewImage=null,promptTarget=null,ghost=null;
+let loaded=false,requestVersion=0,offset=0,searchTimer=null,drag=null,hover=null,previewImage=null,promptTarget=null,ghost=null,activePointer=null;
 const preview=document.createElement('canvas');preview.id='materialHoverCanvas';preview.className='hidden';$('canvasWrap').append(preview);
 function cleanAsset(asset){
   return asset&&typeof asset.id==='string'&&typeof asset.title==='string'&&typeof asset.thumbnail==='string'&&(asset.reference===null||typeof asset.reference==='string')?{id:asset.id,title:asset.title,thumbnail:asset.thumbnail,reference:asset.reference}:null;
@@ -34,32 +34,40 @@ function tile(asset){
   b.draggable=false;
   b.addEventListener('dragstart',e=>{e.preventDefault();e.stopImmediatePropagation()});
   b.addEventListener('contextmenu',e=>{if(e.target.closest('.material-touch-handle')||e.target===img)e.preventDefault()});
-  let pointer=null;
   b.addEventListener('pointerdown',e=>{
-    if(!e.isPrimary||e.button!==0||pointer)return;
-    if(e.pointerType!=='mouse'&&!e.target.closest('.material-touch-handle'))return;
+    if(e.isPrimary===false||e.pointerType==='mouse'&&e.button!==0||activePointer)return;
+    // Touching a thumbnail or its handle drags; the name and gaps still scroll.
+    if(e.pointerType!=='mouse'&&e.target===label)return;
     e.preventDefault();e.stopPropagation();
-    pointer={id:e.pointerId,x:e.clientX,y:e.clientY,touch:e.pointerType!=='mouse',started:false};
-    b.setPointerCapture(e.pointerId);
+    activePointer={id:e.pointerId,x:e.clientX,y:e.clientY,touch:e.pointerType!=='mouse',started:false,tile:b,asset,img};
+    try{b.setPointerCapture(e.pointerId)}catch{}
   });
-  b.addEventListener('pointermove',e=>{
-    if(pointer?.id!==e.pointerId)return;
-    if(pointer.started&&!drag){pointer=null;return;}
-    if(!pointer.started){
-      if(Math.hypot(e.clientX-pointer.x,e.clientY-pointer.y)<4)return;
-      pointer.started=true;startDrag(asset);makeGhost(img);document.body.classList.add('material-dragging');
-    }
-    e.preventDefault();e.stopPropagation();moveGhost(e,pointer.touch);updateDrag(pointerTarget(e));
-  });
-  b.addEventListener('pointerup',e=>{
-    if(pointer?.id!==e.pointerId)return;
-    const started=pointer.started;pointer=null;
-    if(b.hasPointerCapture(e.pointerId))b.releasePointerCapture(e.pointerId);
-    if(started){e.preventDefault();e.stopPropagation();void completeDrop(pointerTarget(e))}
-  });
-  const cancel=e=>{if(pointer?.id!==e.pointerId)return;pointer=null;clearDrag()};
-  b.addEventListener('pointercancel',cancel);b.addEventListener('lostpointercapture',cancel);
   return b;
+}
+// Document-level capture handles movement even when a browser does not retain
+// capture on the source button (e.g. crossing the scrollable material dock).
+document.addEventListener('pointermove',e=>{
+  const p=activePointer;if(!p||p.id!==e.pointerId)return;
+  if(!p.started){
+    if(Math.hypot(e.clientX-p.x,e.clientY-p.y)<4)return;
+    p.started=true;startDrag(p.asset);makeGhost(p.img);document.body.classList.add('material-dragging');
+  }
+  e.preventDefault();e.stopImmediatePropagation();moveGhost(e,p.touch);updateDrag(pointerTarget(e));
+},{capture:true,passive:false});
+function endMaterialPointer(e,cancel=false){
+  const p=activePointer;if(!p||p.id!==e.pointerId)return;
+  activePointer=null;
+  if(p.started){e.preventDefault();e.stopImmediatePropagation();}
+  if(p.tile.hasPointerCapture?.(e.pointerId))p.tile.releasePointerCapture(e.pointerId);
+  if(cancel||!p.started){clearDrag();return;}
+  void completeDrop(pointerTarget(e));
+}
+document.addEventListener('pointerup',e=>endMaterialPointer(e),true);
+document.addEventListener('pointercancel',e=>endMaterialPointer(e,true),true);
+function cancelMaterialPointer(){
+  const p=activePointer;activePointer=null;
+  if(p?.tile.hasPointerCapture?.(p.id))p.tile.releasePointerCapture(p.id);
+  clearDrag();
 }
 function refreshProject(){
   const items=projectItems();
@@ -150,8 +158,8 @@ async function completeDrop(e){
     await window.MosaicPremium.applyLibraryMaterial(group,file);
   }catch(error){core.toast(error.message);}
 }
-window.addEventListener('blur',clearDrag);
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&drag)clearDrag()});
-window.addEventListener('mosaic:projectloaded',()=>{clearDrag();refreshProject()});
+window.addEventListener('blur',cancelMaterialPointer);
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&activePointer)cancelMaterialPointer()});
+window.addEventListener('mosaic:projectloaded',()=>{cancelMaterialPointer();refreshProject()});
 window.MosaicMaterials={refreshProject,recordUsed,setTab};
 if(window.MosaicMobile?.isMobile())setTab(window.MosaicMobile.active()==='materials');
