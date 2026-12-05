@@ -1,0 +1,63 @@
+const test=require('node:test'),assert=require('node:assert/strict');
+const fs=require('node:fs'),fsp=require('node:fs/promises'),path=require('node:path'),os=require('node:os'),vm=require('node:vm');
+const {randomUUID}=require('node:crypto');
+const read=name=>fs.readFileSync(path.join(__dirname,'..',name),'utf8');
+test('Base encodings reuse only the current immutable reference and resolution',()=>{
+  const source=read('premium.js');
+  const fragment=source.slice(source.indexOf('const baseFrameCache='),source.indexOf('function transparentEditMask('));
+  const reference={},other={},state={reference};let encodes=0;
+  const ctx=vm.createContext({state,resizedFrame:()=>++encodes});
+  vm.runInContext(fragment+';globalThis.encode=encodedBaseFrame;',ctx);
+  assert.equal(ctx.encode(reference,100,100),1);
+  assert.equal(ctx.encode(reference,100,100),1);
+  assert.equal(ctx.encode(reference,120,120),2);
+  assert.equal(ctx.encode(other,100,100),3);
+  assert.equal(ctx.encode(other,100,100),4);
+  state.reference={};
+  assert.equal(ctx.encode(state.reference,100,100),5);
+});
+test('PNG preflight rejects oversized dimensions before image allocation',()=>{
+  const source=read('project-file.js');
+  const fragment=source.slice(source.indexOf('function projectPNGSize('),source.indexOf('async function decodeImages('));
+  const ctx=vm.createContext({atob});
+  vm.runInContext(fragment+';globalThis.size=projectPNGSize;',ctx);
+  const png=(width,height)=>{
+    const header=Buffer.alloc(24);Buffer.from([137,80,78,71,13,10,26,10]).copy(header);
+    header.writeUInt32BE(13,8);header.write('IHDR',12);header.writeUInt32BE(width,16);header.writeUInt32BE(height,20);
+    return 'data:image/png;base64,'+header.toString('base64');
+  };
+  assert.equal(ctx.size(png(2048,1024)).width,2048);
+  assert.throws(()=>ctx.size(png(8193,1)),/dimensions/);
+  assert.throws(()=>ctx.size(png(0,20)),/dimensions/);
+  assert.throws(()=>ctx.size('data:image/png;base64,AAAA'),/Corrupted/);
+});
+test('portable save uses the same size limit as open',()=>{
+  const source=read('project-file.js');
+  assert.match(source,/blob\.size>MAX_PORTABLE_BYTES/);
+  assert.match(source,/recovery\?MAX_RECOVERY_BYTES:MAX_PORTABLE_BYTES/);
+});
+test('opt-in diagnostics are bounded and ignore arbitrary metric names',()=>{
+  let time=0;const ctx=vm.createContext({performance:{now:()=>time}});
+  vm.runInContext(read('performance-monitor.js'),ctx);
+  const d=ctx.MozAIPerformance;
+  assert.equal(d.start(),null);
+  d.enable();
+  for(let i=0;i<300;i++){const t=d.start();time+=2;d.end('render',t);}
+  d.end('secret',d.start());d.disable();
+  const report=d.report();assert.equal(report.render.samples,256);assert.equal(report.render.p95Ms,2);
+  assert.equal(report.secret,undefined);assert.equal(d.start(),null);
+});
+test('duplicate transport request is rejected atomically, usage group can contain multiple steps',async t=>{
+  const dir=await fsp.mkdtemp(path.join(os.tmpdir(),'mozai-idempotency-'));
+  t.after(()=>fsp.rm(dir,{recursive:true,force:true}));
+  const store=require('../lib/data-store').createStore(path.join(dir,'db.json'));
+  const actor={id:randomUUID(),auth:'development',environment:'development',role:'admin'};
+  const values={operation:'edit',model:'gpt-image-2.6-sunburst',quality:'medium',preserveOriginalGeometry:true,usageOperationId:randomUUID(),requestId:randomUUID()};
+  const results=await Promise.allSettled([store.startGeneration(actor,values),store.startGeneration(actor,values)]);
+  assert.equal(results.filter(x=>x.status==='fulfilled').length,1);
+  const failure=results.find(x=>x.status==='rejected');
+  assert.equal(failure.reason.code,'GENERATION_ALREADY_SUBMITTED');
+  const next=await store.startGeneration(actor,{...values,requestId:randomUUID()});
+  assert.ok(next.id);
+  assert.equal(next.usage_details.usage_operation_id,values.usageOperationId);
+});
