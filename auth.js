@@ -1,5 +1,6 @@
 /* OpenAI keys are stored encrypted on mozAI's server and never returned to the browser. */
 import * as legacyVault from './key-vault.js';
+import {validContextToken,cleanContextTokens,rememberContextToken,contextCandidates} from './response-history.mjs';
 const $=id=>document.getElementById(id);
 const dialog=$('apiKeyDialog'),form=$('apiKeyForm'),button=$('apiKeyStatusBtn');
 let connected=false,owner=null,checked=false,loading=null,epoch=0,validation=0,initialPromptFor=null;
@@ -75,31 +76,21 @@ async function ensure(){
 // Session-only opaque reference; never save it into .moz projects or persistent browser storage.
 let baseReference=null;
 let imageContext={projectId:null,tokens:[]};
-const validContextToken=t=>typeof t==='string'&&t.length<=700&&/^resp_[A-Za-z0-9_-]+\.[a-f0-9]{64}\.\d+\.[a-f0-9]{64}(?:\.[a-f0-9]{96}(?:\.[a-f0-9]{64})?)?$/.test(t);
-const HISTORY_LIMIT=64;
-const tokenState=t=>t.split('.')[5]||null;
-function cleanContextTokens(tokens){
- return [...new Set((Array.isArray(tokens)?tokens:[]).slice(0,HISTORY_LIMIT).filter(validContextToken))].filter(t=>Number(t.split('.')[2])>Date.now());
-}
 function restoreImageSessions(projectId,tokens){
  imageContext={projectId:projectId||null,tokens:cleanContextTokens(tokens)};
 }
 function exportImageSessions(projectId){
- return imageContext.projectId===projectId?cleanContextTokens(imageContext.tokens):[];
+ if(imageContext.projectId!==projectId)return [];
+ imageContext.tokens=cleanContextTokens(imageContext.tokens);
+ return [...imageContext.tokens];
 }
 function rememberImageContext(projectId,token){
  if(!validContextToken(token))return;
  if(imageContext.projectId!==projectId)imageContext={projectId,tokens:[]};
- // One signed token per state/revision; preserve earlier branches for undo.
- const hash=token.split('.')[1];
- imageContext.tokens=cleanContextTokens([token,...imageContext.tokens.filter(t=>t.split('.')[1]!==hash)]);
+ imageContext.tokens=rememberContextToken(imageContext.tokens,token);
 }
-function historyCandidates(projectId,history){
- const all=exportImageSessions(projectId);
- if(!history?.stateId)return all;
- // Look up the prior state directly, not the most recent generation. Include
- // previous revisions of that state for undo; unrelated branches never match.
- return all.filter(token=>tokenState(token)===history.stateId);
+function historyCandidates(projectId,history,body){
+ return contextCandidates(exportImageSessions(projectId),history,JSON.stringify(body).length);
 }
 async function request(path,body={}){
   if(!/^\/api\/ai\/(?:master|edit|edit-context|harmonize|classify|option-name|object-map|chat|benchmark-object-map|object-intent|scene-intent|sam3)$/.test(path))throw Error('Unsupported AI request.');
@@ -111,7 +102,7 @@ async function request(path,body={}){
   const saved=imageEdit&&baseReference?.base===body.base?baseReference:null;
   const useResponses=imageEdit&&new URLSearchParams(location.search).get('imageApi')==='responses';
   const result=await window.MosaicAccount.request(path,{method:'POST',body:{...body,projectId,...(saved?{baseImageReference:saved.token}:{}),
-    ...(useResponses?{imageApi:'responses',imageContextAnchors:historyCandidates(projectId,body.imageHistory)}:{})}});
+    ...(useResponses?{imageApi:'responses',imageContextAnchors:historyCandidates(projectId,body.imageHistory,body)}:{})}});
   if(useResponses&&result.imageContextAnchor&&window.MosaicAccount.current()?.id===actor&&await window.MosaicAccount.projectId()===projectId){
     rememberImageContext(projectId,result.imageContextAnchor);
   }

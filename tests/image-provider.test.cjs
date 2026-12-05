@@ -364,3 +364,14 @@ test('history branches reuse the signed state and raw-frame guards independently
  assert.equal(painted.contextReused,false);assert.equal(roots,4);
  assert.equal(painted.usageDetails.anchor_changed_fields,10);
 });
+
+test('anchor selection finds a matching root beyond the former 64-candidate limit',()=>{
+ const r=require('../lib/responses-image-provider');
+ const req={openAiApiKey:'sk-test-key',account:{id:'user',environment:'test'},body:{projectId:'project'}};
+ const p={current:{url:'crop'},base:{url:'base'},context:{url:'composition'},references:[]};
+ const opts={model:'gpt-image-2.6-sunburst',mask:{image_url:'mask'}};
+ const parts=r.contextParts(p,true,'edit',opts),tag=r.diagnosticTag(req,parts);
+ const tokens=Array.from({length:100},(_,i)=>r.sign(req,'resp_root'+i,(i+1).toString(16).padStart(64,'0')));
+ tokens.push(r.sign(req,'resp_oldest',parts.hash,Date.now()+60000,tag));
+ assert.equal(r.selectAnchor(req,tokens,parts,tag).anchor.id,'resp_oldest');
+});

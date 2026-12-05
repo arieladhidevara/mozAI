@@ -32,3 +32,32 @@ export async function captureHistory(descriptor,frames,cryptoImpl=globalThis.cry
   return {version:1,stateId,guards};
  }catch{return null} // Never block a paid edit when history capture is unavailable.
 }
+
+export const validContextToken=t=>typeof t==='string'&&t.length<=700&&/^resp_[A-Za-z0-9_-]+\.[a-f0-9]{64}\.\d+\.[a-f0-9]{64}(?:\.[a-f0-9]{96}(?:\.[a-f0-9]{64})?)?$/.test(t);
+const tokenState=t=>t.split('.')[5]||null;
+export function cleanContextTokens(tokens,now=Date.now()){
+ const unique=new Map();
+ for(const token of Array.isArray(tokens)?tokens:[]){
+  if(!validContextToken(token)||Number(token.split('.')[2])<=now)continue;
+  const key=token.split('.')[1];
+  if(!unique.has(key))unique.set(key,token);
+ }
+ return [...unique.values()];
+}
+export function rememberContextToken(tokens,token,now=Date.now()){
+ return cleanContextTokens([token,...tokens],now);
+}
+export function contextCandidates(tokens,history,bodyLength=0,now=Date.now()){
+ const stateId=history?.stateId||null;
+ const relevant=cleanContextTokens(tokens,now).filter(t=>tokenState(t)===stateId);
+ // Bound only the HTTP request size, not the stored project history.
+ // Reserve headroom for request metadata, UTF-8 prompts and platform limits.
+ let budget=Math.max(0,3900000-bodyLength*1.05);
+ const selected=[];
+ for(const token of relevant){
+  const bytes=token.length+3;
+  if(bytes>budget)break;
+  selected.push(token);budget-=bytes;
+ }
+ return selected;
+}
