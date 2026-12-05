@@ -1,3 +1,4 @@
+import {createWorkspaceState,createChoiceRegistry} from './workspace-state.mjs';
 import {unwarpQuadPixels,warpQuadPixels} from './geometry-mask.mjs';
 import {resizeCreatedQuad} from './object-resize.mjs';
 import {planSidebarRender} from './sidebar-render-state.mjs';
@@ -10,15 +11,7 @@ const $ = id => document.getElementById(id);
 const canvas = $('compositeCanvas'), overlay = $('overlayCanvas');
 const ctx = canvas.getContext('2d'), ox = overlay.getContext('2d');
 const MaskGeometry=window.MozMaskGeometry;
-const state = {
-  reference: null, master: null, rawBase: null, rawMaster: null, masterIsBase: false, alignmentTransforms: null, sources: new Map(), groups: [], patches: new Map(),
-  pendingSourceId: null, queue: [], editingPatchId: null, selectedPatchId: null,
-  selectionMask: null, selectionGeometry: null, boundaryCanvas: null, selectionPoints: [], selectionPaths: [], selectionTargetPatchId: null, maskVertexDrag: null, maskMoveDrag: null, maskEditOnly: false, manualAreaSelection: false, selectionMode: 'new', lasso: [], drawing: false,
-  pointerStart: null, dragFreehand: false, hoverPoint: null, shapeStart: null, shapeEnd: null,
-  tool: 'select', toolIntent:null, lastPoint: null, lastCanvasPointer: null, pendingRevealOnly: false, brushTargetId: null, before: false, zoom: 1, fitZoom: 1, busy: false,
-  undo: [], redo: [], serial: 1, panAnchor: null, transformDrag: null, draftGroupId: null, queuedGroupId: null, hoveredGroupId: null, selectionGeneration: 0, selectionOverlayHidden: false, forceNewSelectionGroup: false,
-  projectTitle:'Untitled composition',projectTitleManual:false,brushSize:36,brushIntensity:100,focusedGroupId:null,comparePosition:50,autoObjectSelect:false,featherEnabled:false,objectMap:null,objectMapSelection:null
-};
+const state = createWorkspaceState();
 const uid = name => `${name}_${state.serial++}`;
 const makeCanvas = (w,h) => {const c=document.createElement('canvas');c.width=w;c.height=h;return c};
 // Regional AI still uses a full-frame *temporary* for perspective registration,
@@ -48,8 +41,8 @@ const clamp = (v,a,b) => Math.min(b, Math.max(a,v));
 const center = b => ({x:b.x+b.w/2,y:b.y+b.h/2});
 let toastTimer;
 let quickPromptPosition=null;
-const optionChoiceVersions=new WeakMap();
-const groupChoiceVersion=group=>optionChoiceVersions.get(group)||0;
+const choiceRegistry=createChoiceRegistry();
+const groupChoiceVersion=group=>choiceRegistry.version(group);
 let activeMaskVertex=null,hoverMaskEdge=null,maskEditVersion=0;
 function toast(text){const el=$('toast');el.textContent=text;el.classList.remove('hidden');clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.add('hidden'),3400)}
 function message(s){$('canvasMessage').textContent=s}
@@ -623,16 +616,11 @@ function focusGroupInSidebar(group){
   const list=$('groupList'),section=[...list.querySelectorAll('.region-group')].find(row=>row.dataset.group===group.id);
   if(section)(section.querySelector('.group-head')||section).scrollIntoView({block:'nearest'});
 }
-const optionLoadTickets=new WeakMap();
-function recordGroupChoice(group){
-  optionChoiceVersions.set(group,groupChoiceVersion(group)+1);
-  optionLoadTickets.set(group,(optionLoadTickets.get(group)||0)+1);
-}
+function recordGroupChoice(group){choiceRegistry.invalidate(group);}
 async function chooseGroupOption(group,patchId,{showPrompt=false,showOutline=false}={}){
   if(!group||state.pendingSourceId||state.busy)return false;
   if(patchId!==null&&(!group.patchIds.includes(patchId)||!state.patches.has(patchId)))return false;
-  const ticket=(optionLoadTickets.get(group)||0)+1;
-  optionLoadTickets.set(group,ticket);
+  const ticket=choiceRegistry.begin(group);
   const patch=state.patches.get(patchId);
   if(patch?.createCleanupPending){void window.MosaicPremium?.retryCreateCleanup(patchId);return false}
   const source=patch&&state.sources.get(patch.sourceId);
@@ -645,8 +633,8 @@ async function chooseGroupOption(group,patchId,{showPrompt=false,showOutline=fal
       return false;
     }
   }
-  if(optionLoadTickets.get(group)!==ticket||!state.groups.includes(group)||state.pendingSourceId||state.busy)return false;
-  optionChoiceVersions.set(group,groupChoiceVersion(group)+1);
+  if(choiceRegistry.ticket(group)!==ticket||!state.groups.includes(group)||state.pendingSourceId||state.busy)return false;
+  choiceRegistry.record(group);
   state.editingPatchId=null;group.active=patchId;group.objectRemoved=patch?.editMode==='remove';refreshGroupFootprint(group);window.MosaicReconstruction?.sync();window.MosaicObjects?.scheduleRepair();
   selectGroupMask(group,{showOutline});
   if(showPrompt)showQuickPrompt(state.lastCanvasPointer,true,false);
@@ -1150,6 +1138,8 @@ function materialEditSnapshot(targets){
 }
 function render(){
   if(!state.master)return;
+  const diagnostic=window.MozAIPerformance?.start();
+  try{
   window.MosaicPaint?.validateHover();
   renderComparison();
   if(state.before){
@@ -1170,6 +1160,7 @@ function render(){
   window.MosaicWorkspace?.drawResult(ctx);
   drawOverlay();
   window.MosaicSlimWand?.imageChanged?.();
+  }finally{window.MozAIPerformance?.end('render',diagnostic);}
 }
 function svgNode(tag,attributes={}){
   const node=document.createElementNS('http://www.w3.org/2000/svg',tag);
@@ -1198,7 +1189,9 @@ function showSelectionHighlightForPrompt(){
   state.selectionOverlayHidden=false;
   updateSelectionOutline();
 }
-function drawOverlay(){ox.clearRect(0,0,overlay.width,overlay.height);drawDraftPreview();window.MosaicPremium?.positionCanvasProgress?.();window.MosaicWorkspace?.drawOverlay();window.MosaicObjectMap?.drawSelection();
+let pendingOverlayFrame=0;
+function scheduleOverlay(){if(!pendingOverlayFrame)pendingOverlayFrame=requestAnimationFrame(()=>{pendingOverlayFrame=0;drawOverlay();});}
+function drawOverlay(){if(pendingOverlayFrame){cancelAnimationFrame(pendingOverlayFrame);pendingOverlayFrame=0;}ox.clearRect(0,0,overlay.width,overlay.height);drawDraftPreview();window.MosaicPremium?.positionCanvasProgress?.();window.MosaicWorkspace?.drawOverlay();window.MosaicObjectMap?.drawSelection();
   const pointerRect=vectorLayer('pointerRectVectors');
   if(state.pointerBoxStart&&state.pointerBoxEnd){
     const a=state.pointerBoxStart,b=state.pointerBoxEnd;
@@ -1265,6 +1258,24 @@ function patchThumbnail(patch){
     patch.corners?.length?null:src.crop);
   optionThumbCache.set(patch,{source:src.canvas,mask:patch.mask,signature,data});
   return data;
+}
+function projectOptionThumbnails(){
+  const result={};
+  for(const [id,patch] of state.patches){
+    // No extra full-frame rendering during a save. Only already available
+    // cutout previews are eligible for lazy import.
+    const cached=optionThumbCache.get(patch);
+    if(cached?.data&&cached.data.length<100000)result[id]=cached.data;
+  }
+  return result;
+}
+function restoreOptionThumbnails(thumbnails){
+  if(!thumbnails||typeof thumbnails!=='object')return;
+  for(const [id,patch] of state.patches){
+    const data=thumbnails[id];
+    if(typeof data==='string'&&data.length<100000&&/^data:image\/png;base64,[a-z0-9+/=]+$/i.test(data))
+      optionThumbCache.set(patch,{source:null,mask:patch.mask,signature:'',data});
+  }
 }
 function releasePatchTexture(patch){
   if(!patch)return;
@@ -2325,7 +2336,7 @@ function pointerMove(e){
   if(state.transformDrag){moveTransform(canvasPoint(e));return}
   if(state.tool==='select'){
     const p=canvasPoint(e,false);
-    if(state.pointerBoxStart){state.pointerBoxEnd=p;drawOverlay();return;}
+    if(state.pointerBoxStart){state.pointerBoxEnd=p;scheduleOverlay();return;}
     overlay.style.cursor='default';
     window.MosaicSlimWand?.hoverAt?.(p);
     return;
@@ -2338,9 +2349,9 @@ function pointerMove(e){
   if(state.tool==='wand'){window.MosaicSlimWand?.hoverAt?.(canvasPoint(e,false));return}
   window.MosaicRegions?.onPointerMove(e);if(state.tool==='transform'||state.tool==='resize'){if(state.transformDrag){moveTransform(canvasPoint(e))}else{const patch=activeTransformPatch(),hit=patch&&(state.tool==='resize'?resizeHit(canvasPoint(e,false),patch):transformHit(canvasPoint(e,false),patch));overlay.style.cursor=hit?(hit.kind==='resize'?(hit.index%2?'nesw-resize':'nwse-resize'):hit.kind==='corner'?'crosshair':'move'):'default'}return}if(state.tool==='pan'&&state.panAnchor){$('viewport').scrollLeft=state.panAnchor.left-(e.clientX-state.panAnchor.x);$('viewport').scrollTop=state.panAnchor.top-(e.clientY-state.panAnchor.y);return}
   const p=canvasPoint(e,!['lasso','rect','ellipse'].includes(state.tool));
-  if(state.tool==='lasso'){if(state.lasso.length){if(state.drawing&&state.pointerStart&&Math.hypot(p.x-state.pointerStart.x,p.y-state.pointerStart.y)>4/state.zoom)state.dragFreehand=true;if(state.drawing&&state.dragFreehand&&Math.hypot(p.x-state.lasso.at(-1).x,p.y-state.lasso.at(-1).y)>1/state.zoom)state.lasso.push(p);state.hoverPoint=p;drawOverlay()}return}
+  if(state.tool==='lasso'){if(state.lasso.length){if(state.drawing&&state.pointerStart&&Math.hypot(p.x-state.pointerStart.x,p.y-state.pointerStart.y)>4/state.zoom)state.dragFreehand=true;if(state.drawing&&state.dragFreehand&&Math.hypot(p.x-state.lasso.at(-1).x,p.y-state.lasso.at(-1).y)>1/state.zoom)state.lasso.push(p);state.hoverPoint=p;scheduleOverlay()}return}
   if(!state.drawing)return;
-  if(state.tool==='rect'||state.tool==='ellipse'){state.shapeEnd=p;state.constrainShape=e.shiftKey;drawOverlay()}
+  if(state.tool==='rect'||state.tool==='ellipse'){state.shapeEnd=p;state.constrainShape=e.shiftKey;scheduleOverlay()}
   else if(state.tool==='reveal'||state.tool==='erase')paint(e,false)}
 function pointerUp(e){
   if(state.tool==='select'&&state.pointerBoxStart){
@@ -2690,5 +2701,5 @@ viewport.addEventListener('wheel',event=>{
 },{passive:false});
 window.addEventListener('mosaic:keyconnected',()=>state.groups.forEach(autoClassifyGroup));
 window.MosaicCore = {toggleQuickMore,materialEditSnapshot,bringObjectToFront,compactPatchMask,compactAllOptionMasks,fullPatchMask,expandPatchMask,selectionBounds,ensureSelectionMask,selectionContainsPoint,groupMaskCrop,compactOptionSource,expandOptionSource,sameMaskGeometry,shareMaterialOptionMask,shareSavedOptionMasks,detachSharedOptionMask,groupContainsPoint,appendGroupSelection,newGroup,newGroupFromCrop,matchingGroup,applyWandMask,svgNode,vectorLayer,drawVectorPaths,maskPathsFromRaster,maskPathsFromCrop,state,canvas,overlay,ctx,makeCanvas,uid,setProjectTitle,toast,message,promptText,loadFileToCanvas,setMaster,continueWithBase,upgradeBaseDraft,setSourcePreview,updateSourceActions,render,composeApprovedCanvas,renderGroups,drawPatch,selectTool,setMode,clearObjectSelection,updateApplyButton,maskBoundingBox,assignGroup,resetSelection,updateSelectionOutline,trimUndo,updateMaskWithLasso,updateZoomFit,escapeHTML,categoryFromText,updateGroupCategory,optionNameFromPrompt,prepareSelectionGroup,groupMask,selectGroupMask,CATEGORIES,showQuickPrompt,hideQuickPrompt,createBlankRegion,moveOptionToGroup,displayedPatchMask,renderedPatchLayer,refreshGroupFootprint,invalidateDisplayedMask,attachGeneratedSelection,patchSelectionPaths,exactMaskBoundingBox,unwarpPatchSelection,patchControlPoints,displayedMaskPoint};
-Object.assign(window.MosaicCore,{findRegionAt,startCreatedResize,recordGroupChoice,focusGroupInSidebar,chooseGroupOption,groupChoiceVersion,toggleComparison,canCreateSelection,releaseSourceTexture,releasePatchTexture});
+Object.assign(window.MosaicCore,{projectOptionThumbnails,restoreOptionThumbnails,findRegionAt,startCreatedResize,recordGroupChoice,focusGroupInSidebar,chooseGroupOption,groupChoiceVersion,toggleComparison,canCreateSelection,releaseSourceTexture,releasePatchTexture});
 promptText();
