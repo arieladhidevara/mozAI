@@ -228,6 +228,7 @@ test('Responses anchors are scoped to exact inputs, project, user, key and expir
  const r=request({projectId:'123e4567-e89b-42d3-a456-426614174000',imageApi:'responses'});
  r.account={id:'test-user',environment:'test',role:'admin'};
  const first=await generate(r,true);
+ assert.equal(first.usageDetails.anchor_miss_reason,1);assert.equal(first.usageDetails.anchor_candidates,0);
  assert.equal(roots,1);assert.equal(first.usage.total_tokens,1500);assert.equal(first.usageDetails.image_usage_source,1);assert.equal(first.usageDetails.cache_cost_known,1);assert.equal(first.contextReused,false);
  assert.equal(requests[0].input[0].content[0].image_url,collage);
  assert.equal(requests[0].store,true);assert.equal(requests[1].store,false);
@@ -235,6 +236,7 @@ test('Responses anchors are scoped to exact inputs, project, user, key and expir
  assert.equal(requests[1].tools[0].input_image_mask.image_url,mask);
  r.body.imageContextAnchors=[first.imageContextAnchor];r.body.prompt='Alternative material';
  const second=await generate(r,true);
+ assert.equal(second.usageDetails.anchor_miss_reason,0);assert.equal(second.usageDetails.anchor_candidates,1);
  assert.equal(roots,1);assert.equal(second.contextReused,true);assert.equal(requests.at(-1).previous_response_id,'resp_root1');
  const [id,hash,expires]=first.imageContextAnchor.split('.');
  assert.equal(responses.verify(r,first.imageContextAnchor,hash).id,id);
@@ -252,6 +254,7 @@ test('Responses anchors are scoped to exact inputs, project, user, key and expir
  r.body.mask='data:image/png;base64,'+changedMask.toString('base64');
  const otherMask=await generate(r,true);
  assert.equal(roots,2);assert.equal(otherMask.contextReused,false);
+ assert.equal(otherMask.usageDetails.anchor_miss_reason,2);assert.equal(otherMask.usageDetails.anchor_changed_fields,64);
  assert.equal(requests.at(-1).tools[0].input_image_mask.image_url,r.body.mask);
  assert.equal(requests.at(-2).input[0].content[0].image_url,collage);
  assert(!requests.at(-2).input[0].content.some(x=>x.image_url===r.body.mask));
@@ -267,6 +270,7 @@ test('Responses anchors are scoped to exact inputs, project, user, key and expir
  r.body.context=image(384,256);
  const changed=await generate(r,true);
  assert.equal(roots,3);assert.equal(changed.contextReused,false);
+ assert.equal(changed.usageDetails.anchor_changed_fields,8);
  // Moving the same encoded crop to another valid scene location cannot reuse its root.
  r.body.crop={x:0,y:0,width:256,height:256,imageWidth:512,imageHeight:384};
  const placed=await generate(r,true);
@@ -298,4 +302,23 @@ test('Responses context fingerprint distinguishes every image role and ordered r
  assert.notEqual(key(p,{...options,mask:undefined}),original);
  assert.notEqual(key(p,{...options,model:'another-model'}),original);
  assert.notEqual(key(p,options,false,'harmonize'),original);
+});
+
+test('anchor diagnostics distinguish missing, changed, expired and rejected scope without weakening exact-match validation',()=>{
+ const r=require('../lib/responses-image-provider');
+ const req={openAiApiKey:'sk-test-key',account:{id:'user',environment:'test'},body:{projectId:'project'}};
+ const p={current:{url:'crop'},base:{url:'base'},context:{url:'composition'},references:[]};
+ const opts={model:'gpt-image-2.6-sunburst',mask:{image_url:'mask'}};
+ const parts=r.contextParts(p,true,'edit',opts),tag=r.diagnosticTag(req,parts);
+ const token=r.sign(req,'resp_root1',parts.hash,Date.now()+60000,tag);
+ assert.equal(r.selectAnchor(req,[token],parts,tag).reason,0);
+ assert.equal(r.selectAnchor(req,[],parts,tag).reason,1);
+ const changed=r.contextParts({...p,context:{url:'changed'}},true,'edit',opts),changedTag=r.diagnosticTag(req,changed);
+ assert.equal(r.selectAnchor(req,[token],changed,changedTag).changes,8);
+ assert.equal(r.selectAnchor(req,[r.sign(req,'resp_root1',parts.hash,Date.now()-1,tag)],parts,tag).reason,3);
+ assert.equal(r.selectAnchor(req,['bad'],parts,tag).reason,4);
+ assert.equal(r.selectAnchor({...req,body:{projectId:'other'}},[token],parts,tag).reason,5);
+ const legacy=r.sign(req,'resp_root2',parts.hash,Date.now()+60000);
+ assert.equal(r.selectAnchor(req,[legacy],parts,tag).reason,0);
+ assert.equal(r.selectAnchor(req,[legacy],changed,changedTag).reason,2);
 });

@@ -75,7 +75,7 @@ async function ensure(){
 // Session-only opaque reference; never save it into .moz projects or persistent browser storage.
 let baseReference=null;
 let imageContext={projectId:null,tokens:[]};
-const validContextToken=t=>typeof t==='string'&&t.length<=500&&/^resp_[A-Za-z0-9_-]+\.[a-f0-9]{64}\.\d+\.[a-f0-9]{64}$/.test(t);
+const validContextToken=t=>typeof t==='string'&&t.length<=600&&/^resp_[A-Za-z0-9_-]+\.[a-f0-9]{64}\.\d+\.[a-f0-9]{64}(?:\.[a-f0-9]{96})?$/.test(t);
 function cleanContextTokens(tokens){
  return [...new Set((Array.isArray(tokens)?tokens:[]).slice(0,12).filter(validContextToken))].filter(t=>Number(t.split('.')[2])>Date.now());
 }

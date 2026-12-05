@@ -57,10 +57,15 @@ function usageRow(g){
    ({edit:'Masking',master:'Master',harmonize:'Harmonize',sam3:'SAM3',chat:'AI chat','object-map':'Object map'})[g.operation]||g.operation;
  const oldController=g.operation==='edit-context'&&String(g.model).startsWith('gpt-5.4-mini');
  const image=String(g.model||'').startsWith('gpt-image-');
+ const reasons={0:'Matched',1:'No anchor received',2:'Context changed',3:'Expired',4:'Invalid token',5:'Account/project/key mismatch',6:'Provider rejected old anchor'};
+ const fields=['Crop coordinates / operation','Local crop','Original base','Full composition','Placement guide','Markup','Active mask','References'];
+ const differences=fields.filter((_,i)=>(d.anchor_changed_fields||0)&(1<<i));
+ const miss=d.anchor_miss_reason==null?'—':(reasons[d.anchor_miss_reason]||'Unknown')+(differences.length?': '+differences.join(', '):'');
  const cached=d.input_tokens_details?.cached_tokens??d.cached_tokens??(Number.isSafeInteger(d.input_tokens_details?.cached_image_tokens)&&Number.isSafeInteger(d.input_tokens_details?.cached_text_tokens)?d.input_tokens_details.cached_image_tokens+d.input_tokens_details.cached_text_tokens:null);
  return {created_at:g.created_at,edit_type:oldController&&!phase?'Response controller (legacy)':operation,
   status:g.status,quality:g.quality,model:g.model,api:response||oldController?'Responses':image?'Direct / legacy':'—',
   session:d.context_reused===1?'Reused':d.context_reused===0&&response&&image?'New':phase===1?'New anchor':'—',
+  anchor_reason:miss,anchor_candidates:prettyNumber(d.anchor_candidates),
   input_tokens:prettyNumber(g.input_tokens),cached_input_tokens:prettyNumber(cached),output_tokens:prettyNumber(g.output_tokens),total_tokens:prettyNumber(g.total_tokens),
   estimated_cost_usd:g.estimated_cost_usd==null?'Unreported':prettyMoney(g.estimated_cost_usd),
   cost_basis:g.estimated_cost_usd==null?'Unknown':d.cost_upper_estimate===1?'Standard rates; cache unknown':'Reported usage estimate',
