@@ -10,6 +10,7 @@ const {loopback}=require('./lib/dev-auth');
 if(process.env.MOSAIC_DEV_AUTH==='true'&&!loopback(HOST)&&HOST!=='localhost')throw Error('MOSAIC_DEV_AUTH requires a loopback-only server binding.');
 
 const apiRoutes = new Map([
+  ['/api/materials', require('./api/materials')],
   ['/api/session', require('./api/session')],
   ['/api/credits', require('./api/credits')],
   ['/api/ai/connection', require('./api/ai/connection')],
@@ -66,6 +67,8 @@ const publicFiles = new Set([
   'admin-benchmark.js',
   'admin-benchmark.css',
   'app.js',
+  'materials.js',
+  'materials.css',
   'sidebar-render-state.mjs',
   'mask-geometry.js',
   'mask-feather.js',

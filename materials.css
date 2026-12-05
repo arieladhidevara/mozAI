@@ -1,0 +1,21 @@
+
+.material-tabs{display:flex;flex:none;gap:4px;padding:6px 12px;border-bottom:1px solid var(--border,#333)}
+.material-tabs button{flex:1;border:0;border-radius:6px;background:transparent;color:inherit;padding:7px 5px;font-size:12px;opacity:.65}
+.material-tabs button[aria-pressed=true]{background:var(--panel2,#292b31);opacity:1;font-weight:650}
+.materials-panel{display:flex;flex-direction:column;min-height:0;flex:1;overflow:hidden;padding:8px 12px;color:inherit}
+.material-search{display:flex;flex-direction:column;gap:5px;padding-bottom:7px}
+.material-search input{width:100%;padding:8px;border:1px solid var(--border,#444);border-radius:6px;background:var(--panel2,#20232a);color:inherit;font:inherit}
+.material-search small,#materialStatus{font-size:11px;opacity:.7}
+.material-scroll{overflow:auto;min-height:0;flex:1}
+.material-scroll h3{font-size:11px;font-weight:650;margin:10px 0 7px}
+.material-scroll h3 a{color:inherit;opacity:.6;text-decoration:none}
+.material-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.material-tile{display:flex;flex-direction:column;min-width:0;background:var(--panel2,#20232a);border:1px solid var(--border,#333);color:inherit;border-radius:6px;padding:4px;cursor:grab;overflow:hidden;text-align:left}
+.material-tile:active{cursor:grabbing}.material-tile img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:3px;pointer-events:none;background:#7772}
+.material-tile span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;width:100%;font-size:10px;padding:4px 2px}
+#materialLoadMore{margin:10px auto;display:block}
+#inspectorPanel.material-library-active #groupsPanel{display:none!important}
+#inspectorPanel.source-editor-active #materialsPanel,#inspectorPanel.source-editor-active #materialTabs{display:none!important}
+#materialHoverCanvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2;opacity:.78}
+.reference-prompt-target.material-drop-target{outline:2px solid var(--accent,#a5a3ff);outline-offset:2px}
+@media(max-width:850px){.material-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}

@@ -1,0 +1,63 @@
+// Public ambientCG assets only; no user image or OpenAI credentials leave mozAI.
+const HOSTS=new Set(['ambientcg.com','www.ambientcg.com','acg-img.sfo3.cdn.digitaloceanspaces.com','acg-img.sfo3.digitaloceanspaces.com']);
+function imageURL(value){
+  try{const u=new URL(value);return u.protocol==='https:'&&!u.username&&!u.password&&!u.port&&(HOSTS.has(u.hostname)||u.hostname.endsWith('.ambientcg.com'))&&/\.(?:jpe?g|png|webp)$/i.test(u.pathname)?u.href:null}catch{return null}
+}
+function images(value,path='',out=[]){
+  if(typeof value==='string'){const url=imageURL(value);if(url)out.push({url,path:path+' '+url});}
+  else if(value&&typeof value==='object')for(const [key,item] of Object.entries(value))images(item,path+' '+key,out);
+  return out;
+}
+function chooseImage(list,flat=false){
+  const candidates=list.filter(x=>!/normal|roughness|displacement|metalness|opacity|ambientocclusion/i.test(x.path));
+  const score=x=>(flat&&/flat|albedo|base.?color|diffuse|_color\b|color.?map/i.test(x.path)?100:0)+(/512|1024/i.test(x.path)?10:0)+(/preview|thumbnail/i.test(x.path)?2:0);
+  return [...candidates].sort((a,b)=>score(b)-score(a))[0]?.url||null;
+}
+function normalize(raw){
+  const rows=Array.isArray(raw)?raw:raw.assets||raw.foundAssets||raw.results||raw.data?.assets;
+  if(!Array.isArray(rows))throw Error('Unexpected ambientCG response');
+  return rows.flatMap(asset=>{
+    const id=asset.id||asset.assetId;
+    if(typeof id!=='string'||!/^[A-Za-z0-9_-]{1,80}$/.test(id))return [];
+    const previews=images({previews:asset.previews,previewData:asset.previewData,thumbnails:asset.thumbnails,thumbnailData:asset.thumbnailData,imageData:asset.imageData});
+    const maps=images({maps:asset.maps,mapData:asset.mapData});
+    const flatMaps=maps.filter(x=>/albedo|base.?color|diffuse|_color\b|color.?map/i.test(x.path));
+    const thumbnail=chooseImage(previews)||chooseImage(flatMaps,true);
+    const reference=chooseImage([...flatMaps,...previews],true)||thumbnail;
+    if(!thumbnail||!reference)return [];
+    const title=typeof asset.title==='string'?asset.title:typeof asset.displayName==='string'?asset.displayName:id;
+    return [{id,title:title.slice(0,120),thumbnail,reference}];
+  });
+}
+async function request(url){const response=await fetch(url,{signal:AbortSignal.timeout(12000),redirect:'error'});if(!response.ok)throw Error('ambientCG returned '+response.status);return response;}
+async function handler(req,res){
+  if(req.method!=='GET')return res.status(405).json({error:'Method not allowed'});
+  try{
+    const params=new URL(req.url,'http://localhost').searchParams;
+    if(params.has('image')){
+      const url=imageURL(params.get('image'));if(!url)return res.status(400).json({error:'Invalid material image'});
+      const response=await request(url),type=(response.headers.get('content-type')||'').split(';')[0];
+      if(!/^image\/(jpeg|png|webp)$/.test(type))throw Error('Unsupported material image');
+      const max=8*1024*1024;
+      if(Number(response.headers.get('content-length'))>max)throw Error('Material image too large');
+      const reader=response.body.getReader(),chunks=[];let bytes=0;
+      while(true){const {done,value}=await reader.read();if(done)break;bytes+=value.byteLength;if(bytes>max){await reader.cancel();throw Error('Material image too large')}chunks.push(Buffer.from(value))}
+      res.setHeader('Content-Type',type);res.setHeader('Cache-Control','public, max-age=86400, immutable');return res.end(Buffer.concat(chunks));
+    }
+    const q=(params.get('q')||'').trim().slice(0,120),offset=Math.min(10000,Math.max(0,parseInt(params.get('offset'),10)||0)),limit=24;
+    const query=new URLSearchParams({type:'material',sort:'popular',q,offset:String(offset),limit:String(limit),include:'title,thumbnails,previews,maps'});
+    let raw,items;
+    try{raw=await (await request('https://ambientcg.com/api/v3/assets?'+query)).json();items=normalize(raw);}
+    catch{items=[];}
+    if(!items.length){
+      const old=new URLSearchParams({type:'Material',sort:'Popular',q,offset:String(offset),limit:String(limit),include:'previewData,imageData,mapData,displayData'});
+      raw=await (await request('https://ambientcg.com/api/v2/full_json?'+old)).json();items=normalize(raw);
+    }
+    const rows=raw.assets||raw.foundAssets||raw.results||raw.data?.assets||raw;
+    res.setHeader('Cache-Control','public, max-age=300, s-maxage=900');
+    return res.status(200).json({items,hasMore:Array.isArray(rows)&&rows.length>=limit});
+  }catch(error){return res.status(502).json({error:'Material library unavailable: '+error.message});}
+}
+module.exports=handler;
+module.exports.normalize=normalize;
+module.exports.imageURL=imageURL;
