@@ -51,3 +51,17 @@ test('hosted analytics remains readable before migration and scopes every fallba
     assert.equal(report.summary.wand,0);assert.equal(report.truncated,false);
   }finally{global.fetch=nativeFetch;for(const key of Object.keys(values)){if(before[key]===undefined)delete process.env[key];else process.env[key]=before[key]}}
 });
+
+test('project last modified uses latest scoped activity or creation, sorted newest first',()=>{
+  const {projectSummaries}=require('../lib/admin-analytics');
+  const projects=[{id:'old',user_id:'a',created_at:'2026-11-01T00:00:00Z'},{id:'new',user_id:'a',created_at:'2026-12-01T00:00:00Z'},{id:'unused',user_id:'a',created_at:'2026-12-02T00:00:00Z'}];
+  const generations=[{user_id:'a',project_id:'new',created_at:'2026-12-03T00:00:00Z',operation:'edit',status:'success',total_tokens:100}];
+  const events=[{user_id:'a',project_id:'old',created_at:'2026-12-04T00:00:00Z',type:'project_opened'},{user_id:'b',project_id:'new',created_at:'2026-12-05T00:00:00Z',type:'project_opened'},{user_id:'a',project_id:null,created_at:'2026-12-06T00:00:00Z',type:'session_started'}];
+  const rows=projectSummaries(projects,generations,events);
+  assert.deepEqual(rows.map(p=>p.id),['old','new','unused']);
+  assert.equal(rows[0].last_modified_at,'2026-12-04T00:00:00.000Z');
+  assert.equal(rows[1].total_tokens,100);
+  assert.equal(rows[2].last_modified_at,'2026-12-02T00:00:00.000Z');
+  const scoped=analytics({users:[{id:'a'}],projects,generations,events},{userId:'a'});
+  assert.deepEqual(scoped.projects.map(p=>p.id),['old','new','unused']);
+});
