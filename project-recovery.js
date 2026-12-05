@@ -105,14 +105,29 @@
       const diagnostic=window.MozAIPerformance?.start();
       try {
         setStatus('Saving local recovery…');
-        const project = await projects.buildProjectData();
-        if (stopping || snapshotOwner !== ownerKey()) return;
-        const blob = new Blob([JSON.stringify(project)], {type: 'application/json'});
-        if (blob.size > MAX_SNAPSHOT_BYTES)
-          throw Error('Recovery exceeds 500 MB. Use Save Project to keep a permanent copy.');
-        const now = Date.now();
-        await write(snapshotOwner, {blob, updatedAt: now, expiresAt: now + TTL_MS,
-          name:project.ui?.projectName||'',saved: snapshotSaved, version: 1});
+        let project,now=Date.now(),incremental=false;
+        const store=window.MozAIRecoveryStore;
+        if(store){
+          try{
+            project=await projects.buildProjectData({binary:true});
+            if(stopping||snapshotOwner!==ownerKey())return;
+            now=Date.now();
+            await store.save(snapshotOwner,project.localProjectId,project,{updatedAt:now,expiresAt:now+TTL_MS,
+              name:project.ui?.projectName||'',saved:snapshotSaved});
+            incremental=true;
+            // Cleanup only after the replacement recovery was committed.
+            void store.collect(snapshotOwner).catch(()=>{});
+          }catch(error){console.warn('[mozAI:recovery] incremental save unavailable; using legacy snapshot',error?.name);}
+        }
+        if(!incremental){
+          project=await projects.buildProjectData();
+          if(stopping||snapshotOwner!==ownerKey())return;
+          const blob=new Blob([JSON.stringify(project)],{type:'application/json'});
+          if(blob.size>MAX_SNAPSHOT_BYTES)throw Error('Recovery exceeds 500 MB. Use Save Project to keep a permanent copy.');
+          now=Date.now();
+          await write(snapshotOwner,{blob,updatedAt:now,expiresAt:now+TTL_MS,
+            name:project.ui?.projectName||'',saved:snapshotSaved,version:1});
+        }
         lastWriteAt = now;
         persistedRevision = snapshotRevision;
         pendingSave = revision !== snapshotRevision || manuallySaved !== snapshotSaved;
@@ -159,7 +174,7 @@
   }
 
   function offerRecovery() {
-    if (!ready || stopping || hasProject() || !pendingRecovery?.blob || !loadDialog) return false;
+    if (!ready || stopping || hasProject() || !(pendingRecovery?.blob||pendingRecovery?.manifest) || !loadDialog) return false;
     if (pendingRecovery.expiresAt <= Date.now()) {
       pendingRecovery = null;
       setStatus('Auto-recovery · Every 2 min · 24h');
@@ -182,7 +197,8 @@
     loadDialog.close();
     try {
       const record = pendingRecovery;
-      const file = new File([record.blob], 'temporary-recovery.moz', {type:'application/json'});
+      const blob=record.blob||await window.MozAIRecoveryStore.materialize(record);
+      const file = new File([blob], 'temporary-recovery.moz', {type:blob.type||'application/json'});
       const restored = await projects.loadProjectFile(file, {recovery: true});
       if (restored) {
         pendingRecovery = null;
@@ -194,6 +210,9 @@
         setStatus('Recovery could not be restored · Load project to try again');
       }
       return Boolean(restored);
+    } catch(error){
+      setStatus('Recovery could not be restored · Load project to try again');
+      core.toast('Recovery failed: '+(error?.message||error));return false;
     } finally {
       restoring = false;
       if (restoreButton) restoreButton.disabled = false;
@@ -217,6 +236,11 @@
     try {
       if (inFlight) await inFlight;
       await remove(owner || ownerKey());
+      if(window.MozAIRecoveryStore){
+        const id=core.state.localProjectId||pendingRecovery?.id;
+        await window.MozAIRecoveryStore.remove(owner||ownerKey(),id);
+        void window.MozAIRecoveryStore.collect(owner||ownerKey()).catch(()=>{});
+      }
       // Discard only this tab's working assets; other tabs may still use theirs.
       await window.MosaicDiskCache?.clearWorkspace?.();
       location.reload();
@@ -238,8 +262,15 @@
         // Recovery expiration must never delete a live workspace's assets.
         record = null;
       }
+      if(window.MozAIRecoveryStore){
+        try{
+          const latest=await window.MozAIRecoveryStore.latest(owner);
+          if(latest&&(!record||latest.updatedAt>record.updatedAt))record=latest;
+          void window.MozAIRecoveryStore.collect(owner).catch(()=>{});
+        }catch{/* Legacy recovery remains available. */}
+      }
       // Absence of recovery in one tab must not delete an active tab's disk assets.
-      if (record?.blob && !hasProject()) {
+      if ((record?.blob||record?.manifest) && !hasProject()) {
         pendingRecovery = record;
         setStatus('Previous session available · Load project to restore');
       } else {
@@ -262,6 +293,11 @@
       document.addEventListener('change', event => {
         if (event.target.closest?.('#viewport,#tools,#groupList,#brushOptions,#brushIntensityOptions')) markChanged();
       }, true);
+      window.addEventListener?.('mosaic:account',()=>{
+        const next=ownerKey();if(next===owner)return;
+        owner=next;pendingRecovery=null;lastWriteAt=0;
+        if(hasProject())markChanged();
+      });
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'hidden' && pendingSave) void flush();
       });
