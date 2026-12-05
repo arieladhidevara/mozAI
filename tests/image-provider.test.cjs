@@ -186,3 +186,28 @@ test('first Master resolution is independent of Base pixel count and stays on th
   }
   assert.equal(target(600,100),null);assert.equal(target(0,100),null);
 });
+
+test('authenticated project reuses the original base file without losing current composition or mask',async t=>{
+  const original=global.fetch,requests=[];
+  t.after(()=>{global.fetch=original});
+  global.fetch=async(url,options)=>{
+    requests.push({url,body:options.body});
+    if(url.endsWith('/files'))return {ok:true,json:async()=>({id:'file-test123',expires_at:Math.floor(Date.now()/1000)+3600})};
+    return {ok:true,json:async()=>({data:[{b64_json:'mock-image'}],usage:{input_tokens:10,output_tokens:3}})};
+  };
+  const r=request({projectId:'123e4567-e89b-42d3-a456-426614174000'});
+  r.account={id:'test-user',environment:'test'};
+  const first=await generate(r,true);
+  assert.match(first.baseImageReference,/^file-test123\./);
+  assert.equal(requests[0].body.get('expires_after[seconds]'),'3600');
+  const sent=JSON.parse(requests[1].body);
+  assert.deepEqual(sent.images,[{image_url:collage},{file_id:'file-test123'}]);
+  assert.deepEqual(sent.mask,{image_url:mask});
+  r.body.baseImageReference=first.baseImageReference;
+  await generate(r,false,'harmonize');
+  assert.equal(requests.filter(x=>x.url.endsWith('/files')).length,1);
+  assert.deepEqual(JSON.parse(requests.at(-1).body).images,[{image_url:collage},{file_id:'file-test123'}]);
+  r.body.base=image(640,384);
+  await generate(r,false,'harmonize');
+  assert.equal(requests.filter(x=>x.url.endsWith('/files')).length,2);
+});

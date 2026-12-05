@@ -20,3 +20,12 @@ test('supporting service calls never spend image-generation demo credits',async 
  const image=await store.startGeneration(actor,{operation:'edit',model:'image',quality:'medium',preserveOriginalGeometry:true});await store.finishGeneration(actor,image.id,{status:'success'});
  assert.equal((await store.demoCredits(actor)).used,require('../demo-credits').costs.medium);
 });
+
+test('provider telemetry records real GPT usage and cost, not only tokens',async()=>{
+ const store=require('../lib/data-store'),oldStart=store.startGeneration,oldFinish=store.finishGeneration,records=[];
+ store.startGeneration=async()=>({id:'test'});store.finishGeneration=async(_a,_id,v)=>records.push(v);
+ try{
+  await measure({account:{id:'a'},body:{}},'classify','gpt-4.1-mini',async()=>({usage:{input_tokens:10000,output_tokens:1000,input_tokens_details:{cached_tokens:6000}}}));
+  assert.equal(records[0].estimated_cost_usd,.0038);
+ }finally{store.startGeneration=oldStart;store.finishGeneration=oldFinish}
+});
