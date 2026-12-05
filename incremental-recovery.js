@@ -5,6 +5,7 @@
   if(!root.indexedDB||!root.crypto?.subtle||!root.MozAIArchive)return;
   const DB='mozai-recovery-assets-v2';
   let opening;
+  const digests=new WeakMap();
   function open(){
     if(!opening)opening=new Promise((resolve,reject)=>{
       const req=root.indexedDB.open(DB,1);
@@ -27,8 +28,12 @@
   const projectKey=(owner,id)=>[owner,id];
   const assetKey=(owner,digest)=>[owner,digest];
   async function digest(blob){
-    const bytes=new Uint8Array(await root.crypto.subtle.digest('SHA-256',await blob.arrayBuffer()));
-    return Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
+    let pending=digests.get(blob);
+    if(!pending){
+      pending=(async()=>{const bytes=new Uint8Array(await root.crypto.subtle.digest('SHA-256',await blob.arrayBuffer()));return Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');})();
+      digests.set(blob,pending);pending.catch(()=>digests.delete(blob));
+    }
+    return pending;
   }
   async function save(owner,id,project,metadata){
     if(!owner||!id)throw Error('Missing recovery project identity.');
@@ -39,6 +44,9 @@
       assets.set(hash,blob);images.push({id:entry.id,hash,length:blob.size});
     }
     const manifest={...project,images};
+    // Never report a recovery as saved if its own importer cannot reopen it.
+    const total=images.reduce((n,item)=>n+item.length,0)+12+new TextEncoder().encode(JSON.stringify(manifest)).byteLength;
+    if(total>500*1024*1024)throw Error('Recovery exceeds 500 MB. Save a permanent project.');
     const record={...metadata,owner,id,manifest,version:2};
     const db=await open(),tx=db.transaction(['projects','assets'],'readwrite'),completion=done(tx);
     const store=tx.objectStore('assets');
