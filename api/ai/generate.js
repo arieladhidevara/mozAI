@@ -32,7 +32,7 @@ module.exports = async function handler(req, res) {
     const fallback = operation === 'edit' ? 'AI edit failed'
       : operation === 'harmonize' ? 'Harmonization failed'
       : 'Master generation failed';
-    return send(res, error.status || 400, { error: error.message || fallback });
+    return send(res, error.status || 400, { error: error.message || fallback, ...(error.code ? {code:error.code} : {}) });
   }
 };
 
