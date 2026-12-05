@@ -18,13 +18,42 @@ async function resolveFlat(asset){
   return resolvedAssets.get(asset.id);
 }
 let loaded=false,requestVersion=0,offset=0,searchTimer=null,drag=null,hover=null,previewImage=null,promptTarget=null,ghost=null,activePointer=null;
+const materialDialog=$('materialPreviewDialog'),materialImage=$('materialPreviewImage'),materialStatus=$('materialPreviewStatus');
+let previewVersion=0;
+async function showMaterialPreview(asset){
+  const version=++previewVersion;
+  $('materialPreviewTitle').textContent=asset.title;
+  materialImage.hidden=true;materialImage.removeAttribute('src');
+  materialStatus.hidden=false;materialStatus.textContent='Loading texture…';
+  if(!materialDialog.open)materialDialog.showModal();
+  try{
+    const item=await resolveFlat(asset);
+    if(version!==previewVersion||!materialDialog.open)return;
+    const src=imagePath(item.reference);
+    await new Promise((resolve,reject)=>{
+      const image=new Image();image.onload=resolve;image.onerror=()=>reject(Error('Could not load texture.'));image.src=src;
+    });
+    if(version!==previewVersion||!materialDialog.open)return;
+    materialImage.alt=asset.title+' — flat color texture';materialImage.src=src;
+    materialImage.hidden=false;materialStatus.hidden=true;
+  }catch(error){
+    if(version===previewVersion&&materialDialog.open){materialStatus.textContent=error.message;materialStatus.hidden=false;}
+  }
+}
+$('materialPreviewClose').addEventListener('click',()=>materialDialog.close());
+materialDialog.addEventListener('click',e=>{
+  if(e.target!==materialDialog)return;
+  const r=materialDialog.getBoundingClientRect();
+  if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)materialDialog.close();
+});
+materialDialog.addEventListener('close',()=>{previewVersion++;materialImage.removeAttribute('src');materialImage.hidden=true;});
 const preview=document.createElement('canvas');preview.id='materialHoverCanvas';preview.className='hidden';$('canvasWrap').append(preview);
 function cleanAsset(asset){
   return asset&&typeof asset.id==='string'&&typeof asset.title==='string'&&typeof asset.thumbnail==='string'&&(asset.reference===null||typeof asset.reference==='string')?{id:asset.id,title:asset.title,thumbnail:asset.thumbnail,reference:asset.reference}:null;
 }
 function projectItems(){return Array.isArray(state.projectMaterials)?state.projectMaterials.map(cleanAsset).filter(Boolean):[];}
 function tile(asset){
-  const b=document.createElement('button');b.type='button';b.className='material-tile';b.draggable=true;b.title=asset.title+' — drag onto an object or prompt';
+  const b=document.createElement('button');b.type='button';b.className='material-tile';b.draggable=true;b.title=asset.title+' — click to preview, drag to apply';b.setAttribute('aria-label',asset.title+' — preview flat texture');
   const img=document.createElement('img');img.loading='lazy';img.alt='';img.draggable=false;img.src=imagePath(asset.thumbnail);
   img.addEventListener('error',()=>{if(img.dataset.fallback)return;img.dataset.fallback='1';img.src=asset.thumbnail;});
   const label=document.createElement('span');label.textContent=asset.title;b.append(img,label);
@@ -42,6 +71,10 @@ function tile(asset){
     activePointer={id:e.pointerId,x:e.clientX,y:e.clientY,touch:e.pointerType!=='mouse',started:false,tile:b,asset,img};
     try{b.setPointerCapture(e.pointerId)}catch{}
   });
+  // Keyboard activation and touch taps on the label use the native click;
+  // pointer-driven taps are handled on pointerup so Safari's preventDefault
+  // behavior cannot swallow the preview. Ignore the subsequent synthetic click.
+  b.addEventListener('click',e=>{if(e.detail===0||e.target===label&&window.matchMedia('(pointer:coarse)').matches&&!materialDialog.open)void showMaterialPreview(asset)});
   return b;
 }
 // Document-level capture handles movement even when a browser does not retain
@@ -59,7 +92,12 @@ function endMaterialPointer(e,cancel=false){
   activePointer=null;
   if(p.started){e.preventDefault();e.stopImmediatePropagation();}
   if(p.tile.hasPointerCapture?.(e.pointerId))p.tile.releasePointerCapture(e.pointerId);
-  if(cancel||!p.started){clearDrag();return;}
+  if(cancel){clearDrag();return;}
+  if(!p.started){
+    clearDrag();
+    if(Math.hypot(e.clientX-p.x,e.clientY-p.y)<4&&p.tile.contains(pointerTarget(e).target))void showMaterialPreview(p.asset);
+    return;
+  }
   void completeDrop(pointerTarget(e));
 }
 document.addEventListener('pointerup',e=>endMaterialPointer(e),true);

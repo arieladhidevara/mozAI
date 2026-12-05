@@ -62,3 +62,13 @@ test('touch starts on the material thumbnail, not only the small handle, and mov
   assert.match(js,/document\.addEventListener\('pointerup'/);
   assert.match(css,/\.material-tile img\{pointer-events:auto!important;touch-action:none!important/);
 });
+
+test('material tap opens the flat image preview, while a drag only performs the drop',()=>{
+  const fs=require('node:fs'),path=require('node:path');
+  const js=fs.readFileSync(path.join(__dirname,'../materials.js'),'utf8');
+  const html=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
+  assert.match(html,/id="materialPreviewDialog"/);
+  assert.match(js,/const item=await resolveFlat\(asset\)/);
+  assert.match(js,/if\(!p\.started\)\{[\s\S]*?showMaterialPreview\(p\.asset\)[\s\S]*?return;[\s\S]*?\}\s*void completeDrop/);
+  assert.match(js,/materialDialog\.showModal\(\)/);
+});
