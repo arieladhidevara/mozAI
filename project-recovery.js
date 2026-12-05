@@ -115,7 +115,8 @@
         lastWriteAt = now;
         persistedRevision = snapshotRevision;
         pendingSave = revision !== snapshotRevision || manuallySaved !== snapshotSaved;
-        setStatus('Auto-recovery saved locally · 24h');
+        lastErrorNotice = '';
+        setStatus(pendingSave ? 'Unsaved changes · Auto-recovery pending' : 'Auto-recovery saved locally · 24h');
       } catch (error) {
         const reason = error?.name === 'QuotaExceededError'
           ? 'Browser storage full. Use Save Project.'
@@ -127,7 +128,7 @@
         }
       } finally {
         inFlight = null;
-        if (pendingSave && lastWriteAt && !stopping) schedule(AUTOSAVE_MS);
+        if (pendingSave && !stopping) schedule(AUTOSAVE_MS);
       }
     })();
     return inFlight;
