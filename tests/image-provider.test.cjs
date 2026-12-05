@@ -212,90 +212,20 @@ test('authenticated project reuses the original base file without losing current
   assert.equal(requests.filter(x=>x.url.endsWith('/files')).length,2);
 });
 
-test('Responses anchors are scoped to exact inputs, project, user, key and expiry; branches do not chain results',async t=>{
- const responses=require('../lib/responses-image-provider'),store=require('../lib/data-store');
- const original=global.fetch,oldStart=store.startGeneration,oldFinish=store.finishGeneration,requests=[],records=[];
- t.after(()=>{global.fetch=original;store.startGeneration=oldStart;store.finishGeneration=oldFinish});
- store.startGeneration=async()=>({id:'record'});store.finishGeneration=async(_a,_id,v)=>records.push(v);
- let roots=0;
+test('legacy Responses opt-in cannot activate the retired image-generation route',async t=>{
+ const original=global.fetch,requests=[];
+ t.after(()=>{global.fetch=original});
  global.fetch=async(url,options)=>{
-  assert.equal(url,'https://api.openai.com/v1/responses');
-  const body=JSON.parse(options.body);requests.push(body);
-  const usage={input_tokens:2000,output_tokens:20,input_tokens_details:{cached_tokens:1000}};
-  if(!body.tools)return {ok:true,json:async()=>({id:'resp_root'+(++roots),status:'completed',usage})};
-  return {ok:true,json:async()=>({id:'resp_child'+requests.length,status:'completed',usage,tool_usage:{image_gen:{input_tokens:1200,output_tokens:300,total_tokens:1500,input_tokens_details:{image_tokens:1000,text_tokens:200},cached_tokens:900,cached_tokens_details:{cached_image_tokens:800,cached_text_tokens:100}}},output:[{type:'image_generation_call',status:'completed',result:'mock-image'}]})};
+  requests.push(url);
+  assert.equal(url,'https://api.openai.com/v1/images/edits');
+  return {ok:true,json:async()=>({data:[{b64_json:'mock-image'}],usage:{input_tokens:100,output_tokens:50,total_tokens:150}})};
  };
- const r=request({projectId:'123e4567-e89b-42d3-a456-426614174000',imageApi:'responses'});
+ // Leave projectId absent so the independent base-file optimization is not used.
+ // An old client can still send retired settings: they must never select Responses.
+ const r=request({imageApi:'responses',imageContextAnchors:['resp_legacy']});
  r.account={id:'test-user',environment:'test',role:'admin'};
- const first=await generate(r,true);
- assert.equal(roots,1);assert.equal(first.usage.total_tokens,1500);assert.equal(first.usageDetails.image_usage_source,1);assert.equal(first.usageDetails.cache_cost_known,1);assert.equal(first.contextReused,false);
- assert.equal(requests[0].input[0].content[0].image_url,collage);
- assert.equal(requests[0].store,true);assert.equal(requests[1].store,false);
- assert.equal(requests[1].previous_response_id,'resp_root1');
- assert.equal(requests[1].tools[0].input_image_mask.image_url,mask);
- r.body.imageContextAnchors=[first.imageContextAnchor];r.body.prompt='Alternative material';
- const second=await generate(r,true);
- assert.equal(roots,1);assert.equal(second.contextReused,true);assert.equal(requests.at(-1).previous_response_id,'resp_root1');
- const [id,hash,expires]=first.imageContextAnchor.split('.');
- assert.equal(responses.verify(r,first.imageContextAnchor,hash).id,id);
- assert.equal(responses.verify({...r,account:{...r.account,id:'another'}},first.imageContextAnchor,hash),null);
- assert.equal(responses.verify({...r,body:{...r.body,projectId:'another-project'}},first.imageContextAnchor,hash),null);
- assert.equal(responses.verify({...r,openAiApiKey:'sk-other-key'},first.imageContextAnchor,hash),null);
- assert.equal(responses.verify(r,first.imageContextAnchor,hash,Number(expires)),null);
- // Prompt/quality are branch arguments, not part of the stored image context.
- r.body.quality='high';
- const quality=await generate(r,true);
- assert.equal(roots,1);assert.equal(quality.contextReused,true);
- assert.equal(requests.at(-1).tools[0].quality,'high');
- // Change only mask bytes, retaining the same dimensions and all image inputs.
- const changedMask=Buffer.from(mask.split(',')[1],'base64');changedMask[40]=255;
- r.body.mask='data:image/png;base64,'+changedMask.toString('base64');
- const otherMask=await generate(r,true);
- assert.equal(roots,2);assert.equal(otherMask.contextReused,false);
- assert.equal(requests.at(-1).tools[0].input_image_mask.image_url,r.body.mask);
- assert.equal(requests.at(-2).input[0].content[0].image_url,collage);
- assert(!requests.at(-2).input[0].content.some(x=>x.image_url===r.body.mask));
- r.body.imageContextAnchors=[otherMask.imageContextAnchor,first.imageContextAnchor];
- const sameMask=await generate(r,true);
- assert.equal(roots,2);assert.equal(sameMask.contextReused,true);
- // Undo to the earlier mask uses its old root, not the most recent root.
- r.body.mask=mask;
- const undone=await generate(r,true);
- assert.equal(roots,2);assert.equal(undone.contextReused,true);
- assert.equal(requests.at(-1).previous_response_id,'resp_root1');
- // Current composition must be an exact match, too.
- r.body.context=image(384,256);
- const changed=await generate(r,true);
- assert.equal(roots,3);assert.equal(changed.contextReused,false);
- // Moving the same encoded crop to another valid scene location cannot reuse its root.
- r.body.crop={x:0,y:0,width:256,height:256,imageWidth:512,imageHeight:384};
- const placed=await generate(r,true);
- assert.equal(roots,4);assert.equal(placed.contextReused,false);
- r.body.imageContextAnchors=[placed.imageContextAnchor,...r.body.imageContextAnchors];
- r.body.crop.x=1;
- const moved=await generate(r,true);
- assert.equal(roots,5);assert.equal(moved.contextReused,false);
- assert(records.some(v=>v.estimated_cost_usd>0));
-});
-
-test('Responses context fingerprint distinguishes every image role and ordered reference',()=>{
- const {hashContext}=require('../lib/responses-image-provider');
- const frame=url=>({url});
- const p={current:frame('crop'),base:frame('base'),context:frame('context'),references:[frame('ref1'),frame('ref2')],
-  crop:{x:0,y:0,width:128,height:128,imageWidth:512,imageHeight:512}};
- const options={model:'gpt-image-2.6-sunburst',mask:{image_url:'mask'},prompt:'Red',quality:'low'};
- const key=(value=p,opts=options,regional=true,mode='edit')=>hashContext(value,regional,mode,opts);
- const original=key();
- assert.equal(key({...p,prompt:'Blue'},{...options,prompt:'Blue',quality:'high'}),original);
- for(const prop of ['current','base','context','placementGuide','markup']){
-  assert.notEqual(key({...p,[prop]:frame('changed')}),original,prop);
- }
- assert.notEqual(key({...p,references:[...p.references].reverse()}),original);
- assert.notEqual(key({...p,references:[frame('ref3'),p.references[1]]}),original);
- assert.notEqual(key({...p,crop:{...p.crop,x:1}}),original);
- assert.notEqual(key({...p,editIntent:'remove'}),original);
- assert.notEqual(key(p,{...options,mask:{image_url:'different mask'}}),original);
- assert.notEqual(key(p,{...options,mask:undefined}),original);
- assert.notEqual(key(p,{...options,model:'another-model'}),original);
- assert.notEqual(key(p,options,false,'harmonize'),original);
+ const result=await generate(r,true);
+ assert.deepEqual(requests,['https://api.openai.com/v1/images/edits']);
+ assert.equal(result.imageContextAnchor,undefined);
+ assert.equal(result.usage.total_tokens,150);
 });

@@ -147,7 +147,7 @@ async function buildProjectData(){
     const projectId=await window.MosaicAccount?.projectId().catch(()=>null)||null;
     return {
     format:MAGIC,version:VERSION,createdAt:new Date().toISOString(),
-    analytics:{projectId,imageContextAnchors:window.MosaicAuth?.exportImageSessions?.(projectId)||[]},
+    analytics:{projectId},
     app:'mozAI',state:packedState,premium:packedPremium,queue,
     ui:{projectName:$('projectName').textContent||'Untitled composition'},
       images:codec.registry
@@ -268,7 +268,7 @@ async function loadProjectFile(file,{recovery=false}={}){
     }
     state.selectionMask=state.selectionMask||(state.selectionGeometry?null:(state.master?makeCanvas(state.master.width,state.master.height):null));
     premium.restoreProjectState(restoredPremium);
-    restoreUI(saved,data.ui);window.dispatchEvent(new Event('mosaic:projectloaded'));void window.MosaicAccount?.startProject(true,data.analytics?.projectId);window.MosaicAuth?.restoreImageSessions?.(data.analytics?.projectId,data.analytics?.imageContextAnchors);void window.MosaicAccount?.track('project_opened');
+    restoreUI(saved,data.ui);window.dispatchEvent(new Event('mosaic:projectloaded'));void window.MosaicAccount?.startProject(true,data.analytics?.projectId);void window.MosaicAccount?.track('project_opened');
     if(!recovery)window.MosaicRecovery?.markLoaded?.();
     toast(recovery?'Recovered your temporary workspace from this device.':'Project restored, including Groups, options, selections and Master history.');
     return true;

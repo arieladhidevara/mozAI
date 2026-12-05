@@ -30,7 +30,7 @@ function table(host,rows){
   const fields=Object.keys(rows[0]).filter(key=>!key.startsWith('_')),wrap=element('div',undefined,'admin-table-wrap'),t=element('table'),head=element('thead'),header=element('tr'),body=element('tbody');
   fields.forEach(key=>header.append(element('th',key.replaceAll('_',' '))));if(['users','user','invitations'].includes(view))header.append(element('th','Action'));head.append(header);
   for(const row of rows){
-    const tr=element('tr');for(const key of fields){let value=row[key];if(value===null||value===undefined)value='—';else if(typeof value==='boolean')value=value?'On':'Off';tr.append(element('td',String(value)))}
+    const tr=element('tr');for(const key of fields){let value=row[key];if(value===null||value===undefined)value='—';else if(typeof value==='boolean')value=value?'On':'Off';const cell=element('td',String(value));if(row._details)cell.title=row._details;tr.append(cell)}
     if(view==='users'||view==='user'){
       const td=element('td'),button=element('button',view==='users'?'View projects':'View edits','btn btn-outline compact');
       button.onclick=()=>{view=view==='users'?'user':'project';detailId=view==='user'?(row._id||row.user_id||row.id):row.id;page=1;void load()};
@@ -51,20 +51,31 @@ function costSummary(row){
  const amount=prettyMoney(row.estimated_cost_usd),unknown=row.unknown_cost_records||0,upper=row.upper_estimate_records||0;
  return amount+(unknown?' + unknown ('+unknown+')':'')+(upper?' · '+upper+' no-cache estimates':'');
 }
+// Keep provider timestamps in UTC in storage. Render table timestamps in the
+// viewer's browser time zone, including automatic daylight-saving changes.
+function localTime(value,timeZone=Intl.DateTimeFormat().resolvedOptions().timeZone){
+ if(value==null||value==='')return '—';
+ const date=new Date(value);
+ if(!Number.isFinite(date.getTime()))return '—';
+ return new Intl.DateTimeFormat('en-US',{timeZone,month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit',hour12:true,timeZoneName:'short'}).format(date);
+}
 function usageRow(g){
  const d=g.usage_details||{},response=d.responses_api===1,phase=d.response_phase;
  const operation=phase===1?'Response anchor':phase===2?'Response branch':
    ({edit:'Masking',master:'Master',harmonize:'Harmonize',sam3:'SAM3',chat:'AI chat','object-map':'Object map'})[g.operation]||g.operation;
  const oldController=g.operation==='edit-context'&&String(g.model).startsWith('gpt-5.4-mini');
  const image=String(g.model||'').startsWith('gpt-image-');
+
  const cached=d.input_tokens_details?.cached_tokens??d.cached_tokens??(Number.isSafeInteger(d.input_tokens_details?.cached_image_tokens)&&Number.isSafeInteger(d.input_tokens_details?.cached_text_tokens)?d.input_tokens_details.cached_image_tokens+d.input_tokens_details.cached_text_tokens:null);
- return {created_at:g.created_at,edit_type:oldController&&!phase?'Response controller (legacy)':operation,
-  status:g.status,quality:g.quality,model:g.model,api:response||oldController?'Responses':image?'Direct / legacy':'—',
-  session:d.context_reused===1?'Reused':d.context_reused===0&&response&&image?'New':phase===1?'New anchor':'—',
-  input_tokens:prettyNumber(g.input_tokens),cached_input_tokens:prettyNumber(cached),output_tokens:prettyNumber(g.output_tokens),total_tokens:prettyNumber(g.total_tokens),
-  estimated_cost_usd:g.estimated_cost_usd==null?'Unreported':prettyMoney(g.estimated_cost_usd),
-  cost_basis:g.estimated_cost_usd==null?'Unknown':d.cost_upper_estimate===1?'Standard rates; cache unknown':'Reported usage estimate',
-  duration_ms:g.duration_ms??'—'};
+ const type=oldController&&!phase?'Response controller (legacy)':operation;
+ const api=response||oldController?'Responses (historical)':image?'Direct':'—';
+ const usage=prettyNumber(g.total_tokens);
+ const cost=g.estimated_cost_usd==null?'Unreported':prettyMoney(g.estimated_cost_usd)+(d.cost_upper_estimate===1?' (standard rates)':'');
+ return {time:localTime(g.created_at),action:type+(g.status&&g.status!=='success'?' · '+g.status:'')+(image&&g.quality?' · '+g.quality:''),
+  model:g.model,api,
+  tokens:usage,cached:prettyNumber(cached),estimated_cost:cost,
+  duration:g.duration_ms==null?'—':(g.duration_ms/1000).toFixed(2)+'s',
+  _details:'Status: '+(g.status||'—')+' | Input: '+prettyNumber(g.input_tokens)+' | Output: '+prettyNumber(g.output_tokens)+' | Cached: '+prettyNumber(cached)+' | Cost basis: '+(g.estimated_cost_usd==null?'Unreported':d.cost_upper_estimate===1?'Standard rates; cache unknown':'Reported usage estimate')};
 }
 function metrics(host,values){
   const grid=element('div',undefined,'admin-metrics');
@@ -80,7 +91,7 @@ function usageCards(host,summary){
     'Master':prettyNumber(summary.master),'Wand selections':prettyNumber(summary.wand),
     'Auto Create runs':prettyNumber(summary.auto_create),'Mask adjustments':prettyNumber(summary.mask_edits),
     'Selections created':prettyNumber(summary.selections),
-    'Known API cost estimate':costSummary(summary),'Unreported image costs':prettyNumber(summary.unknown_image_cost_records),'Response context reuse':prettyNumber(summary.response_sessions_reused)});
+    'Known API cost estimate':costSummary(summary),'Unreported image costs':prettyNumber(summary.unknown_image_cost_records)});
   host.append(element('p',prettyNumber(summary.success)+' successful · '+prettyNumber(summary.failed)+' failed · '+prettyNumber(summary.pending)+' pending. '+
     summary.cost_records+'/'+summary.edits+' requests have cost estimates; '+prettyNumber(summary.total_tokens)+' known tokens. Unreported image costs are excluded from the known subtotal, not zero. Standard-rate estimates without cache breakdown may overstate the charge. Controller and image-tool costs are separate; only provider billing can confirm the exact total. Wand runs locally; its selections are not OpenAI image-generation charges.','usage-note'));
   if(summary.services?.length){const panel=element('section',undefined,'admin-chart');panel.append(element('h3','Usage by service'));table(panel,summary.services.map(s=>({service:s.model,calls:s.calls,failed:s.failed,provider_tokens:prettyNumber(s.tokens),known_estimated_usd:prettyMoney(s.known_cost),average_ms:prettyNumber(s.average_ms)})));host.append(panel)}
@@ -129,7 +140,7 @@ function showUser(host,data){
   usageCards(host,data.summary);
   usageCharts(host,data.summary,data.daily);
   host.append(element('h3','Projects ('+data.projects.length+')'));
-  const rows=data.projects.map(p=>({id:p.id,created_at:p.created_at,edits:p.edits,masking:p.masking,
+  const rows=data.projects.map(p=>({id:p.id,created_at:localTime(p.created_at),edits:p.edits,masking:p.masking,
     master:p.master,harmonize:p.harmonize,total_tokens:prettyNumber(p.total_tokens),
     known_estimated_usd:costSummary(p),unreported_image_costs:p.unknown_image_cost_records}));
   table(host,rows);
