@@ -118,6 +118,7 @@ const publicFiles = new Set([
   'sources.js',
   'project-file.js',
   'project-archive.js',
+  'project-lazy-assets.js',
   'incremental-recovery.js',
   'performance-monitor.js',
   'workspace-state.mjs',
