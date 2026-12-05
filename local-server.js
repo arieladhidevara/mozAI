@@ -120,6 +120,8 @@ const publicFiles = new Set([
   'project-archive.js',
   'incremental-recovery.js',
   'performance-monitor.js',
+  'mask-bounds.js',
+  'mask-bounds-worker.js',
   'project-recovery.js',
   'image-disk-cache.js',
   'assets/mosaic-logo.svg',
