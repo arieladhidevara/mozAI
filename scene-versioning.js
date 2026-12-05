@@ -103,7 +103,7 @@ async function apply(image,{type='ai-edit',prompt='',onStatus=()=>{},onProgress=
     if(index%2===0&&typeof requestAnimationFrame==='function')await new Promise(resolve=>requestAnimationFrame(resolve));
     if(generation!==state.selectionGeneration||previous!==state.master)
       throw Error('The working project changed while the image was being split.');
-    const bounds=core.exactMaskBoundingBox(mask);
+    const bounds=window.MozAIMaskBounds?await window.MozAIMaskBounds.bounds(mask,core.exactMaskBoundingBox):core.exactMaskBoundingBox(mask);
     if(!bounds)continue;
     const paths=core.maskPathsFromRaster(mask);
     const original=ids.some(id=>state.patches.get(id)?.isOriginalMaster)?null:core.compactOptionSource(before,bounds,24);
