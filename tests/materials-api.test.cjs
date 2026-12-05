@@ -17,6 +17,15 @@ test('v2 metadata fallback and malformed assets',()=>{
 test('accepts current ambientCG media CDN thumbnails and prefers them for the grid',()=>{
   const url='https://acg-media.struffelproductions.com/file/ambientCG-Web/media/thumbnail/512-PNG/Metal063.png';
   assert.equal(imageURL(url),url);
-  assert.deepEqual(normalize({assets:[{id:'Metal063',title:'Metal 063',thumbnails:{'512-PNG':{url}}}]}),[{id:'Metal063',title:'Metal 063',thumbnail:url,reference:url}]);
+  assert.deepEqual(normalize({assets:[{id:'Metal063',title:'Metal 063',thumbnails:{'512-PNG':{url}}}]}),[{id:'Metal063',title:'Metal 063',thumbnail:url,reference:null}]);
   assert.equal(imageURL('https://acg-media.struffelproductions.com.evil.org/file/Metal063.png'),null);
+});
+
+test('extracts real flat color map from v3 preview metadata, never a sphere',()=>{
+  const thumbnail='https://acg-media.struffelproductions.com/file/ambientCG-Web/media/thumbnail/256-PNG/Wood099.png';
+  const color='https://f003.backblazeb2.com/file/ambientCG-Web/media/surface-preview/Wood099/Wood099_SQ_Color.jpg?66781';
+  const preview={type:'pbr-one-material-shading',url:'https://releases.pbr.one/main/material-shading.html#normal_type=directx&color_url='+color+'&normal_url='+color.replace('_Color','_NormalDX')};
+  assert.deepEqual(normalize({assets:[{id:'Wood099',thumbnails:{'256-PNG':thumbnail},previews:[preview],maps:['color','normal']}]}),[{id:'Wood099',title:'Wood099',thumbnail,reference:color}]);
+  assert.equal(imageURL(color.replace('_Color','_NormalDX')),null);
+  assert.equal(imageURL('https://f003.backblazeb2.com/file/other/private_Color.jpg'),null);
 });

@@ -5,10 +5,22 @@ const $=id=>document.getElementById(id);
 const panel=$('materialsPanel'),viewport=$('viewport'),projectGrid=$('projectMaterialGrid'),library=$('libraryMaterialGrid');
 const api='/api/materials',mime='application/x-mozai-material';
 const imagePath=url=>api+'?image='+encodeURIComponent(url);
-let loaded=false,requestVersion=0,offset=0,searchTimer=null,drag=null,hover=null,previewImage=null,promptTarget=null;
+const isFlat=asset=>Boolean(asset.reference&&asset.reference!==asset.thumbnail&&!/\/thumbnail\//i.test(asset.reference));
+const resolvedAssets=new Map();
+async function resolveFlat(asset){
+  if(isFlat(asset))return asset;
+  if(!resolvedAssets.has(asset.id))resolvedAssets.set(asset.id,(async()=>{
+    const response=await fetch(api+'?asset='+encodeURIComponent(asset.id));const data=await response.json();
+    const item=cleanAsset(data.items?.find(x=>x.id===asset.id));
+    if(!response.ok||!item||!isFlat(item))throw Error('No flat color texture available for '+asset.title+'.');
+    return item;
+  })().catch(error=>{resolvedAssets.delete(asset.id);throw error}));
+  return resolvedAssets.get(asset.id);
+}
+let loaded=false,requestVersion=0,offset=0,searchTimer=null,drag=null,hover=null,previewImage=null,promptTarget=null,ghost=null;
 const preview=document.createElement('canvas');preview.id='materialHoverCanvas';preview.className='hidden';$('canvasWrap').append(preview);
 function cleanAsset(asset){
-  return asset&&typeof asset.id==='string'&&typeof asset.title==='string'&&typeof asset.thumbnail==='string'&&typeof asset.reference==='string'?{id:asset.id,title:asset.title,thumbnail:asset.thumbnail,reference:asset.reference}:null;
+  return asset&&typeof asset.id==='string'&&typeof asset.title==='string'&&typeof asset.thumbnail==='string'&&(asset.reference===null||typeof asset.reference==='string')?{id:asset.id,title:asset.title,thumbnail:asset.thumbnail,reference:asset.reference}:null;
 }
 function projectItems(){return Array.isArray(state.projectMaterials)?state.projectMaterials.map(cleanAsset).filter(Boolean):[];}
 function tile(asset){
@@ -18,13 +30,14 @@ function tile(asset){
   const label=document.createElement('span');label.textContent=asset.title;b.append(img,label);
   const handle=document.createElement('span');handle.className='material-touch-handle';handle.textContent='⤧';handle.setAttribute('aria-hidden','true');b.append(handle);
   let touchPointer=null;
-  handle.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse')return;e.preventDefault();e.stopPropagation();touchPointer=e.pointerId;handle.setPointerCapture(e.pointerId);startDrag(asset);});
-  handle.addEventListener('pointermove',e=>{if(touchPointer!==e.pointerId||!drag)return;e.preventDefault();e.stopPropagation();updateDrag(pointerTarget(e));});
+  handle.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse')return;e.preventDefault();e.stopPropagation();touchPointer=e.pointerId;handle.setPointerCapture(e.pointerId);startDrag(asset);showTouchGhost(img,e);});
+  handle.addEventListener('pointermove',e=>{if(touchPointer!==e.pointerId||!drag)return;e.preventDefault();e.stopPropagation();moveGhost(e);updateDrag(pointerTarget(e));});
   handle.addEventListener('pointerup',e=>{if(touchPointer!==e.pointerId)return;e.preventDefault();e.stopPropagation();touchPointer=null;void completeDrop(pointerTarget(e));});
   handle.addEventListener('pointercancel',()=>{touchPointer=null;clearDrag()});
   handle.addEventListener('lostpointercapture',()=>{if(touchPointer!==null){touchPointer=null;clearDrag()}});
   b.addEventListener('dragstart',e=>{
     startDrag(asset);e.dataTransfer.effectAllowed='copy';e.dataTransfer.setData(mime,asset.id);
+    if(img.complete&&img.naturalWidth){const node=makeGhost(img);node.style.left='0px';node.style.top='0px';e.dataTransfer.setDragImage(node,24,24);}
   });
   b.addEventListener('dragend',clearDrag);return b;
 }
@@ -63,11 +76,21 @@ async function load(more){
 }
 $('materialSearch').addEventListener('input',()=>{requestVersion++;clearTimeout(searchTimer);searchTimer=setTimeout(()=>{ $('materialLoadMore').textContent='Load more';delete $('materialLoadMore').dataset.retry;void load(false)},250)});
 $('materialLoadMore').addEventListener('click',()=>{const b=$('materialLoadMore');const retry=b.dataset.retry;delete b.dataset.retry;b.textContent='Load more';void load(retry?offset>0:true)});
-function startDrag(asset){clearDrag();drag=asset;previewImage=new Image();const current=previewImage;current.onload=()=>{if(previewImage===current&&drag===asset)drawHover()};current.src=imagePath(asset.reference);}
+function makeGhost(img){
+  ghost=document.createElement('canvas');ghost.width=48;ghost.height=48;ghost.className='material-drag-ghost';
+  const c=ghost.getContext('2d');c.beginPath();c.arc(24,24,23,0,Math.PI*2);c.clip();c.drawImage(img,0,0,48,48);document.body.append(ghost);return ghost;
+}
+function moveGhost(e){if(ghost){ghost.style.left=(e.clientX-24)+'px';ghost.style.top=(e.clientY-52)+'px';}}
+function showTouchGhost(img,e){if(img.complete&&img.naturalWidth){makeGhost(img);moveGhost(e);}}
+function startDrag(asset){
+  clearDrag();drag=asset;previewImage=new Image();const current=previewImage;
+  current.onload=()=>{if(previewImage===current&&drag===asset)drawHover()};
+  void resolveFlat(asset).then(item=>{if(drag===asset&&previewImage===current)current.src=imagePath(item.reference)}).catch(()=>{});
+}
 function pointerTarget(e){return {target:document.elementFromPoint(e.clientX,e.clientY)||document.body,clientX:e.clientX,clientY:e.clientY};}
 function clearPreview(){hover=null;preview.classList.add('hidden');if(preview.width)preview.getContext('2d').clearRect(0,0,preview.width,preview.height);}
 function setPrompt(form){if(promptTarget===form)return;promptTarget?.classList.remove('material-drop-target');promptTarget=form;promptTarget?.classList.add('material-drop-target');}
-function clearDrag(){drag=null;previewImage=null;clearPreview();setPrompt(null);}
+function clearDrag(){drag=null;previewImage=null;ghost?.remove();ghost=null;clearPreview();setPrompt(null);}
 function targetAt(event){
   const form=event.target.closest?.('.reference-prompt-target');
   if(form&&form.getClientRects().length)return {form};
@@ -93,6 +116,7 @@ function onDragOver(e){
 }
 function updateDrag(e){const {form,group}=targetAt(e);setPrompt(form||null);if(group!==hover){clearPreview();hover=group||null;if(hover)drawHover();}return Boolean(form||group);}
 async function materialFile(asset){
+  asset=await resolveFlat(asset);
   const response=await fetch(imagePath(asset.reference));if(!response.ok)throw Error('Could not load material reference.');
   const blob=await response.blob();if(!/^image\/(jpeg|png|webp)$/.test(blob.type)||!blob.size)throw Error('Invalid material reference.');
   const ext=blob.type==='image/jpeg'?'jpg':blob.type.split('/')[1];

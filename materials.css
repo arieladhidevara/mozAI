@@ -30,3 +30,5 @@
   #materialSearch{font-size:16px}
   .material-tile .material-touch-handle{display:grid;place-items:center;position:absolute;right:6px;top:6px;width:34px;height:34px;padding:0;background:#15151de8;color:#eee;border:1px solid #ffffff40;border-radius:6px;font-size:19px;touch-action:none;cursor:grab;z-index:1}
 }
+
+.material-drag-ghost{position:fixed;width:48px;height:48px;pointer-events:none;background:transparent;border:0;box-shadow:none;z-index:2147483640;left:0;top:0}
