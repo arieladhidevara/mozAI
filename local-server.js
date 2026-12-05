@@ -120,6 +120,7 @@ const publicFiles = new Set([
   'project-archive.js',
   'incremental-recovery.js',
   'performance-monitor.js',
+  'semantic-context-cache.js',
   'mask-bounds.js',
   'mask-bounds-worker.js',
   'project-recovery.js',
