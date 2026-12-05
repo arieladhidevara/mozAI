@@ -67,12 +67,19 @@ test('image generation request contract',async t=>{
     assert.deepEqual(sent.images,[{image_url:collage},{image_url:base},{image_url:reference}]);
     assert.match(sent.prompt,/current composition always wins unless the TASK explicitly requests/);
   });
-  await t.test('Harmonize omits Base after substantial active geometry changes',async()=>{
+  await t.test('Harmonize retains Base and prioritizes current geometry after geometry edits',async()=>{
     const reference=image(384,384);
-    await generate(request({useBaseGeometryReference:false,references:[reference]}),false);
-    assert.deepEqual(sent.images,[{image_url:collage},{image_url:reference}]);
-    assert.doesNotMatch(sent.prompt,/Image 2 is the original Base/);
-    assert.match(sent.prompt,/CURRENT VISIBLE COMPOSITION/);
+    await generate(request({hasGeometryEdits:true,useBaseGeometryReference:false,references:[reference]}),false);
+    assert.deepEqual(sent.images,[{image_url:collage},{image_url:base},{image_url:reference}]);
+    assert.match(sent.prompt,/CRITICAL GEOMETRY OVERRIDE/);
+    assert.match(sent.prompt,/Image 1 is the definitive CURRENT geometry/);
+    assert.match(sent.prompt,/never restore missing objects or old shapes/);
+    assert.match(sent.prompt,/Do not resurrect inactive historical Options/);
+    await generate(request({hasGeometryEdits:false}),false);
+    assert.deepEqual(sent.images,[{image_url:collage},{image_url:base}]);
+    assert.doesNotMatch(sent.prompt,/CRITICAL GEOMETRY OVERRIDE/);
+    await generate(request({hasGeometryEdits:true,mode:'chat'}),false);
+    assert.doesNotMatch(sent.prompt,/CRITICAL GEOMETRY OVERRIDE/);
   });
   await t.test('composition chat sends latest collage, Base, markup and style references in order',async()=>{
     const markup=image(256,256),reference=image(384,384);
