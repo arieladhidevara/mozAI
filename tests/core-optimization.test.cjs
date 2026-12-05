@@ -122,3 +122,26 @@ test('versioned key rotation keeps legacy and previous encrypted envelopes reada
     await assert.rejects(vault.unseal({...a,id:randomUUID()},old),/cannot be decrypted/);
   }finally{for(const k of keys){if(previous[k]===undefined)delete process.env[k];else process.env[k]=previous[k];}}
 });
+
+test('lazy V2 planner never defers active, shared, selected or history-dependent assets',()=>{
+  const {plan}=require('../project-lazy-assets');
+  const png='data:image/png;base64,AAAA';
+  const source=id=>({canvas:{$canvas:id},crop:{x:0,y:0,width:4,height:4},revealComplete:true});
+  const data={state:{sources:{$map:[['active',source(0)],['inactive',source(1)],['shared',source(2)],['history',source(3)],['selected',source(4)]]},
+    patches:{$map:[['p0',{sourceId:'active'}],['p1',{sourceId:'inactive'}],['p2',{sourceId:'shared'}],['p3',{sourceId:'history'}],['p4',{sourceId:'selected'}]]},
+    groups:[{active:'p0'}],selectedPatchId:'p4',undo:[{patchId:'p3'}],extra:{$canvas:2}},
+    premium:{},queue:[],ui:{optionThumbnails:Object.fromEntries(['p0','p1','p2','p3','p4'].map(p=>[p,png]))},
+    images:Array.from({length:5},(_,id)=>({id,blob:new Blob(['data'])}))};
+  assert.deepEqual(plan(data),[{sourceId:'inactive',imageId:1}]);
+  delete data.ui.optionThumbnails.p1;
+  assert.deepEqual(plan(data),[]);
+});
+test('workspace state and option revision ownership remain independent',async()=>{
+  const {createWorkspaceState,createChoiceRegistry}=await import('../workspace-state.mjs');
+  const a=createWorkspaceState(),b=createWorkspaceState();
+  a.groups.push({id:'object'});assert.equal(b.groups.length,0);
+  const group={},other={},registry=createChoiceRegistry();
+  const old=registry.begin(group);assert.equal(registry.ticket(group),old);
+  registry.invalidate(group);assert.notEqual(registry.ticket(group),old);
+  assert.equal(registry.version(group),1);assert.equal(registry.version(other),0);
+});
