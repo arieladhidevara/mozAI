@@ -14,6 +14,7 @@ function projectItems(){return Array.isArray(state.projectMaterials)?state.proje
 function tile(asset){
   const b=document.createElement('button');b.type='button';b.className='material-tile';b.draggable=true;b.title=asset.title+' — drag onto an object or prompt';
   const img=document.createElement('img');img.loading='lazy';img.alt='';img.draggable=false;img.src=imagePath(asset.thumbnail);
+  img.addEventListener('error',()=>{if(img.dataset.fallback)return;img.dataset.fallback='1';img.src=asset.thumbnail;});
   const label=document.createElement('span');label.textContent=asset.title;b.append(img,label);
   const handle=document.createElement('span');handle.className='material-touch-handle';handle.textContent='⤧';handle.setAttribute('aria-hidden','true');b.append(handle);
   let touchPointer=null;

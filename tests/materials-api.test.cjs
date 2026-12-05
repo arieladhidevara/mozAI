@@ -13,3 +13,10 @@ test('v2 metadata fallback and malformed assets',()=>{
   assert.equal(normalize({foundAssets:[{assetId:'Stone001',previewData:{'512-PNG':host+'Stone001.png'}},{assetId:'invalid!',previewData:{url:host+'bad.png'}}]}).length,1);
   assert.throws(()=>normalize({error:'bad'}));
 });
+
+test('accepts current ambientCG media CDN thumbnails and prefers them for the grid',()=>{
+  const url='https://acg-media.struffelproductions.com/file/ambientCG-Web/media/thumbnail/512-PNG/Metal063.png';
+  assert.equal(imageURL(url),url);
+  assert.deepEqual(normalize({assets:[{id:'Metal063',title:'Metal 063',thumbnails:{'512-PNG':{url}}}]}),[{id:'Metal063',title:'Metal 063',thumbnail:url,reference:url}]);
+  assert.equal(imageURL('https://acg-media.struffelproductions.com.evil.org/file/Metal063.png'),null);
+});
