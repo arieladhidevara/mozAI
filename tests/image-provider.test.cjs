@@ -242,8 +242,60 @@ test('Responses anchors are scoped to exact inputs, project, user, key and expir
  assert.equal(responses.verify({...r,body:{...r.body,projectId:'another-project'}},first.imageContextAnchor,hash),null);
  assert.equal(responses.verify({...r,openAiApiKey:'sk-other-key'},first.imageContextAnchor,hash),null);
  assert.equal(responses.verify(r,first.imageContextAnchor,hash,Number(expires)),null);
+ // Prompt/quality are branch arguments, not part of the stored image context.
+ r.body.quality='high';
+ const quality=await generate(r,true);
+ assert.equal(roots,1);assert.equal(quality.contextReused,true);
+ assert.equal(requests.at(-1).tools[0].quality,'high');
+ // Change only mask bytes, retaining the same dimensions and all image inputs.
+ const changedMask=Buffer.from(mask.split(',')[1],'base64');changedMask[40]=255;
+ r.body.mask='data:image/png;base64,'+changedMask.toString('base64');
+ const otherMask=await generate(r,true);
+ assert.equal(roots,2);assert.equal(otherMask.contextReused,false);
+ assert.equal(requests.at(-1).tools[0].input_image_mask.image_url,r.body.mask);
+ assert.equal(requests.at(-2).input[0].content[0].image_url,collage);
+ assert(!requests.at(-2).input[0].content.some(x=>x.image_url===r.body.mask));
+ r.body.imageContextAnchors=[otherMask.imageContextAnchor,first.imageContextAnchor];
+ const sameMask=await generate(r,true);
+ assert.equal(roots,2);assert.equal(sameMask.contextReused,true);
+ // Undo to the earlier mask uses its old root, not the most recent root.
+ r.body.mask=mask;
+ const undone=await generate(r,true);
+ assert.equal(roots,2);assert.equal(undone.contextReused,true);
+ assert.equal(requests.at(-1).previous_response_id,'resp_root1');
+ // Current composition must be an exact match, too.
  r.body.context=image(384,256);
  const changed=await generate(r,true);
- assert.equal(roots,2);assert.equal(changed.contextReused,false);
+ assert.equal(roots,3);assert.equal(changed.contextReused,false);
+ // Moving the same encoded crop to another valid scene location cannot reuse its root.
+ r.body.crop={x:0,y:0,width:256,height:256,imageWidth:512,imageHeight:384};
+ const placed=await generate(r,true);
+ assert.equal(roots,4);assert.equal(placed.contextReused,false);
+ r.body.imageContextAnchors=[placed.imageContextAnchor,...r.body.imageContextAnchors];
+ r.body.crop.x=1;
+ const moved=await generate(r,true);
+ assert.equal(roots,5);assert.equal(moved.contextReused,false);
  assert(records.some(v=>v.estimated_cost_usd>0));
+});
+
+test('Responses context fingerprint distinguishes every image role and ordered reference',()=>{
+ const {hashContext}=require('../lib/responses-image-provider');
+ const frame=url=>({url});
+ const p={current:frame('crop'),base:frame('base'),context:frame('context'),references:[frame('ref1'),frame('ref2')],
+  crop:{x:0,y:0,width:128,height:128,imageWidth:512,imageHeight:512}};
+ const options={model:'gpt-image-2.6-sunburst',mask:{image_url:'mask'},prompt:'Red',quality:'low'};
+ const key=(value=p,opts=options,regional=true,mode='edit')=>hashContext(value,regional,mode,opts);
+ const original=key();
+ assert.equal(key({...p,prompt:'Blue'},{...options,prompt:'Blue',quality:'high'}),original);
+ for(const prop of ['current','base','context','placementGuide','markup']){
+  assert.notEqual(key({...p,[prop]:frame('changed')}),original,prop);
+ }
+ assert.notEqual(key({...p,references:[...p.references].reverse()}),original);
+ assert.notEqual(key({...p,references:[frame('ref3'),p.references[1]]}),original);
+ assert.notEqual(key({...p,crop:{...p.crop,x:1}}),original);
+ assert.notEqual(key({...p,editIntent:'remove'}),original);
+ assert.notEqual(key(p,{...options,mask:{image_url:'different mask'}}),original);
+ assert.notEqual(key(p,{...options,mask:undefined}),original);
+ assert.notEqual(key(p,{...options,model:'another-model'}),original);
+ assert.notEqual(key(p,options,false,'harmonize'),original);
 });

@@ -88,7 +88,7 @@ function exportImageSessions(projectId){
 function rememberImageContext(projectId,token){
  if(!validContextToken(token))return;
  if(imageContext.projectId!==projectId)imageContext={projectId,tokens:[]};
- // One token per exact input snapshot; keep recent roots for branching/undo.
+ // One token per exact mask/crop/input snapshot; keep recent roots for branching/undo.
  const hash=token.split('.')[1];
  imageContext.tokens=cleanContextTokens([token,...imageContext.tokens.filter(t=>t.split('.')[1]!==hash)]);
 }
