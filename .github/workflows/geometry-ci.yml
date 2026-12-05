@@ -27,6 +27,10 @@ on:
       - 'object-aware.js'
       - 'project-file.js'
       - 'tests/geometry-*'
+      - 'admin.js'
+      - 'lib/admin-analytics.js'
+      - 'lib/data-store.js'
+      - 'tests/admin-*.test.cjs'
       - 'package.json'
       - '.github/workflows/geometry-ci.yml'
 jobs:

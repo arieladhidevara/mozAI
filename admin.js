@@ -28,7 +28,7 @@ function invitationForm(host){
 function table(host,rows){
   if(!rows.length){host.append(element('p','No records in this environment yet.','admin-empty'));return}
   const fields=Object.keys(rows[0]).filter(key=>!key.startsWith('_')),wrap=element('div',undefined,'admin-table-wrap'),t=element('table'),head=element('thead'),header=element('tr'),body=element('tbody');
-  fields.forEach(key=>header.append(element('th',key.replaceAll('_',' '))));if(['users','user','invitations'].includes(view))header.append(element('th','Action'));head.append(header);
+  fields.forEach(key=>{const th=element('th',key==='last_modified'?'Last Modified ↓':key.replaceAll('_',' '));if(key==='last_modified')th.setAttribute('aria-sort','descending');header.append(th)});if(['users','user','invitations'].includes(view))header.append(element('th','Action'));head.append(header);
   for(const row of rows){
     const tr=element('tr');for(const key of fields){let value=row[key];if(value===null||value===undefined)value='—';else if(typeof value==='boolean')value=value?'On':'Off';const cell=element('td',String(value));if(row._details)cell.title=row._details;tr.append(cell)}
     if(view==='users'||view==='user'){
@@ -139,13 +139,13 @@ function showUser(host,data){
   host.append(backTo('users'),element('h2',data.user.email||data.user.user_id||data.user.id));
   usageCards(host,data.summary);
   usageCharts(host,data.summary,data.daily);
-  host.append(element('h3','Projects ('+data.projects.length+')'));
-  const rows=data.projects.map(p=>({id:p.id,created_at:localTime(p.created_at),edits:p.edits,masking:p.masking,
+  host.append(element('h3','Projects ('+data.projects.length+')'),element('p','Last Modified reflects the latest recorded project activity, including opening, saving, tool use and AI requests.','usage-note'));
+  const rows=data.projects.map(p=>({id:p.id,created_at:localTime(p.created_at),last_modified:localTime(p.last_modified_at||p.created_at),edits:p.edits,masking:p.masking,
     master:p.master,harmonize:p.harmonize,total_tokens:prettyNumber(p.total_tokens),
     known_estimated_usd:costSummary(p),unreported_image_costs:p.unknown_image_cost_records}));
   table(host,rows);
   if(data.unassigned_edits)host.append(element('p',data.unassigned_edits+' edit requests are not linked to a project.','usage-note'));
-  if(data.truncated)host.append(element('p','Large history: first 500 projects / 5,000 edits included in these totals.','usage-note'));
+  if(data.truncated)host.append(element('p','Large history: up to 500 most recently active projects shown; activity totals may be limited.','usage-note'));
 }
 function showProject(host,data){
   host.append(backTo('user',data.project.user_id),
