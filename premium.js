@@ -1213,6 +1213,36 @@ async function openHarmonize(){
   $('harmonizeDialog').querySelector('h2').textContent='Harmonize object options';
   showDialog('harmonizeDialog');
 }
+// A conservative screen-space estimate: small local geometry changes can still
+// benefit from Base perspective; substantial changes should not see stale geometry.
+function harmonizeBaseReference(frame){
+  const total=frame.width*frame.height;
+  let affected=0;
+  for(const group of state.groups){
+    if(group.objectMapBatch||group.mergedInto||group.cutArchived||group.reconstructionHidden)continue;
+    const patch=state.patches.get(group.active);
+    if(!patch&&!group.objectRemoved)continue;
+    const geometryChanged=group.objectRemoved||group.createdLocally||group.createdViaAI||
+      patch?.editMode==='shape'||patch?.editMode==='remove'||patch?.localCutoutRemoval||
+      patch?.corners?.length||patch?.createdResize||patch?.harmonizeGeometryBounds||
+      (patch?.createdFromFullImage&&group.geometryVersion>0);
+    if(!geometryChanged)continue;
+    const boxes=[patch?.bbox,patch?.harmonizeGeometryBounds,group.area].filter(b=>
+      b&&[b.x,b.y,b.w,b.h].every(Number.isFinite)&&b.w>0&&b.h>0);
+    if(patch?.corners?.length){
+      const xs=patch.corners.map(p=>p.x),ys=patch.corners.map(p=>p.y);
+      boxes.push({x:Math.min(...xs),y:Math.min(...ys),w:Math.max(...xs)-Math.min(...xs),h:Math.max(...ys)-Math.min(...ys)});
+    }
+    if(!boxes.length||!total)return false;
+    const left=Math.max(0,Math.min(...boxes.map(b=>b.x)));
+    const top=Math.max(0,Math.min(...boxes.map(b=>b.y)));
+    const right=Math.min(frame.width,Math.max(...boxes.map(b=>b.x+b.w)));
+    const bottom=Math.min(frame.height,Math.max(...boxes.map(b=>b.y+b.h)));
+    affected+=Math.max(0,right-left)*Math.max(0,bottom-top);
+    if(affected/total>0.10)return false;
+  }
+  return true;
+}
 async function harmonizeWithAI(prompt){
   if(!await window.MosaicAuth.ensure())return;
   if(!state.master){toast('Upload Base first.');return;}
@@ -1252,6 +1282,7 @@ async function harmonizeWithAI(prompt){
     const payload=encodeRequest(prompt,null,snapshot,references);
     // Old region prompts can contradict the manually painted or adjusted active pixels.
     payload.regions=[];
+    payload.useBaseGeometryReference=harmonizeBaseReference(snapshot);
     progress.update(30,'OpenAI is harmonizing the current composition…');
     const answer=await window.MosaicAuth.request('/api/ai/harmonize',payload);
     progress.update(82,'Decoding harmonized result…');
