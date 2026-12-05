@@ -668,6 +668,7 @@ const semanticContextCache=window.MozAISemanticContext?.create();
 window.addEventListener?.('mosaic:projectloaded',()=>semanticContextCache?.clear());
 window.addEventListener?.('mosaic:projectreset',()=>semanticContextCache?.clear());
 window.addEventListener?.('mosaic:account',()=>semanticContextCache?.clear());
+window.addEventListener?.('mosaic:keyconnected',()=>semanticContextCache?.clear());
 async function generateRegion(patchId,regenerate=false){
   const patch=state.patches.get(patchId);
   if(!patch||patch.generating||(!regenerate&&!patch.awaitingResult))return;
