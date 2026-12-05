@@ -157,11 +157,33 @@ test('Harmonize sends the current active pixels and rejects an in-place paint du
     window:{MosaicDiskCache:{ensure:async(s)=>{loaded++;s.canvas=snapshot}},
       MosaicAuth:{ensure:async()=>true,request:async(path,payload)=>{
         assert.equal(path,'/api/ai/harmonize');assert.equal(payload.regions.length,0);
+        assert.equal(payload.useBaseGeometryReference,true);
         version++;return {image:'mock'};
       }},MosaicSceneVersions:{apply:async()=>{applied++;return {objectCount:1}}}}
   });
-  vm.runInContext(section(premium,'async function harmonizeWithAI(','function getMasterVersions()'),ctx);
+  vm.runInContext(section(premium,'function harmonizeBaseReference(','function getMasterVersions()'),ctx);
   await ctx.harmonizeWithAI('Refine lighting');
   assert.equal(loaded,1);assert.equal(encoded,snapshot);assert.equal(applied,0);
   assert.equal(group.active,'paint');assert.equal(button.disabled,false);
+});
+
+test('Harmonize uses Base for paint and small shape changes but omits it for large or accumulated geometry edits',()=>{
+  const group={id:'wall',active:'wall-option'};
+  const patch={bbox:{x:0,y:0,w:80,h:80},paintColor:'#2233ff'};
+  const state={groups:[group],patches:new Map([['wall-option',patch]])};
+  const ctx=vm.createContext({state});
+  vm.runInContext(section(premium,'function harmonizeBaseReference(','async function harmonizeWithAI('),ctx);
+  const frame={width:100,height:100};
+  assert.equal(ctx.harmonizeBaseReference(frame),true,'paint does not count');
+  patch.editMode='shape';patch.bbox={x:0,y:0,w:20,h:20};
+  assert.equal(ctx.harmonizeBaseReference(frame),true,'4% shape change');
+  patch.bbox={x:0,y:0,w:40,h:40};
+  assert.equal(ctx.harmonizeBaseReference(frame),false,'16% shape change');
+  patch.bbox={x:0,y:0,w:25,h:25};
+  state.groups.push({id:'chair',active:'chair-option',createdLocally:true});
+  state.patches.set('chair-option',{bbox:{x:60,y:60,w:25,h:25}});
+  assert.equal(ctx.harmonizeBaseReference(frame),false,'combined 12.5%');
+  state.groups.pop();
+  patch.editMode='material';patch.corners=[{x:80,y:80},{x:95,y:80},{x:95,y:95},{x:80,y:95}];
+  assert.equal(ctx.harmonizeBaseReference(frame),false,'large displacement');
 });
