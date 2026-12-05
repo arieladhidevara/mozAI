@@ -82,7 +82,7 @@ async function request(path,body={}){
   const imageEdit=/^\/api\/ai\/(master|edit|harmonize)$/.test(path)&&typeof body.base==='string'&&projectId&&actor;
   if(baseReference&&(baseReference.actor!==actor||baseReference.projectId!==projectId))baseReference=null;
   const saved=imageEdit&&baseReference?.base===body.base?baseReference:null;
-  const result=await window.MosaicAccount.request(path,{method:'POST',body:{...body,projectId,...(saved?{baseImageReference:saved.token}:{})}});
+  const result=await window.MosaicAccount.request(path,{method:'POST',body:{...body,projectId,usageOperationId:body.usageOperationId||crypto.randomUUID(),...(saved?{baseImageReference:saved.token}:{})}});
   if(imageEdit&&Object.prototype.hasOwnProperty.call(result,'baseImageReference')&&window.MosaicAccount.current()?.id===actor&&await window.MosaicAccount.projectId()===projectId){
     baseReference=result.baseImageReference?{actor,projectId,base:body.base,token:result.baseImageReference}:null;
   }

@@ -65,3 +65,23 @@ test('project last modified uses latest scoped activity or creation, sorted newe
   const scoped=analytics({users:[{id:'a'}],projects,generations,events},{userId:'a'});
   assert.deepEqual(scoped.projects.map(p=>p.id),['old','new','unused']);
 });
+
+test('operation groups isolate concurrent masks, keep historical ambiguity visible and count costs once',()=>{
+  const {operationGroups,usageAverages}=require('../lib/admin-analytics');
+  const a='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',b='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  const r=(id,operation,sec,cost,group)=>({id,user_id:'u',project_id:'p',operation,created_at:new Date(Date.UTC(2026,11,5,0,0,sec)).toISOString(),status:'success',estimated_cost_usd:cost,total_tokens:10,...(group?{usage_details:{usage_operation_id:group}}:{})});
+  const rows=[r('a1','option-name',1,.01,a),r('b1','option-name',2,.02,b),r('a2','edit-context',3,.02,a),r('b2','edit-context',4,.03,b),r('a3','edit',5,.10,a),r('b3','edit',6,.20,b),
+    r('h1','option-name',10,.01),r('h2','edit-context',11,.02),r('h3','edit',12,.07),r('x1','option-name',20,null),r('x2','option-name',21,.01),r('x3','edit-context',22,.01),r('x4','edit',23,.10)];
+  const g=operationGroups(rows);
+  assert.equal(g.flatMap(x=>x.calls).length,rows.length);
+  assert.equal(g.find(x=>x.calls.some(y=>y.id==='a3')).estimated_cost_usd,.13);
+  assert.equal(g.find(x=>x.calls.some(y=>y.id==='b3')).calls.length,3);
+  assert.equal(g.find(x=>x.calls.some(y=>y.id==='h3')).link,'historical');
+  assert.equal(g.find(x=>x.calls.some(y=>y.id==='x4')).calls.length,1);
+  const avg=usageAverages([{id:'p',user_id:'u'},{id:'empty',user_id:'u'}],[{id:'u'},{id:'unused'}],rows,[]);
+  assert.equal(avg.mask.count,4);assert.equal(avg.project.masking,2);assert.equal(avg.user.masking,2);
+  assert.ok(Math.abs(avg.mask.cost-.12-.025)<1e-9);
+  assert.equal(avg.project.unknown_cost_records,1);
+});
+
+test('overview includes compact project directory, scoped averages and user activity',()=>{const {analytics}=require('../lib/admin-analytics');const d='2026-12-01T00:00:00Z';const data={users:[{id:'u',email:'a@example.test',created_at:d}],projects:[{id:'p',user_id:'u',created_at:d}],generations:[{id:'g',user_id:'u',project_id:'p',created_at:d,operation:'edit',estimated_cost_usd:.1,total_tokens:100}],events:[]};const all=analytics(data);assert.equal(all.projects[0].user_email,'a@example.test');assert.equal(all.users[0].last_active_at,'2026-12-01T00:00:00.000Z');assert.equal(all.averages.project.cost,.1);assert.equal(analytics(data,{userId:'u',projectId:'p'}).averages.mask.tokens,100);});

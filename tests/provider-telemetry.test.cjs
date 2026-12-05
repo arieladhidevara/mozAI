@@ -29,3 +29,5 @@ test('provider telemetry records real GPT usage and cost, not only tokens',async
   assert.equal(records[0].estimated_cost_usd,.0038);
  }finally{store.startGeneration=oldStart;store.finishGeneration=oldFinish}
 });
+
+test('operation correlation is preserved separately from numeric provider details',()=>{const t=require('../lib/provider-telemetry');const id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';assert.deepEqual(t.withOperationId({usage_details:{usage_operation_id:id}},t.details({total_tokens:42,usage_operation_id:'untrusted'})),{total_tokens:42,usage_operation_id:id});});
