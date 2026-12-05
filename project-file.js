@@ -6,6 +6,8 @@ if(!core||!premium)throw Error('Mosaic modules must load before project files.')
 const {state,canvas,overlay,makeCanvas,toast,render,renderGroups}=core;
 const $=id=>document.getElementById(id);
 const MAGIC='MOSAIC_PROJECT',VERSION=1;
+const MAX_PORTABLE_BYTES=300000000;
+const MAX_RECOVERY_BYTES=500*1024*1024;
 let fileBusy=false;
 
 function createCodec(){
@@ -164,6 +166,8 @@ async function saveProject(){
   try{
     const file=await buildProjectData();
     const blob=new Blob([JSON.stringify(file)],{type:'application/json'});
+    // Never report a successful download of a file our own importer rejects.
+    if(blob.size>MAX_PORTABLE_BYTES)throw Error('Project exceeds the supported 300 MB portable file size. Keep this workspace open; no project data was removed.');
     const name=(file.ui.projectName||'mozAI_project').replace(/[^a-z0-9_-]+/gi,'_').slice(0,48)||'mozAI_project';
     const url=URL.createObjectURL(blob),a=document.createElement('a');
     a.href=url;a.download=name+'.moz';document.body.appendChild(a);a.click();a.remove();void window.MosaicAccount?.track('project_saved');
@@ -222,14 +226,14 @@ function restoreUI(saved,ui){
 // Read only the material lists from the serialized JSON, without decoding any
 // project canvas, restoring Premium state, or replacing the current scene.
 async function readProjectMaterials(file){
-  if(!file||file.size>300000000)throw Error('Project exceeds the supported file size limit.');
+  if(!file||file.size>MAX_PORTABLE_BYTES)throw Error('Project exceeds the supported file size limit.');
   const data=JSON.parse(await file.text());
   if(data?.format!==MAGIC||data.version!==VERSION||!data.state||typeof data.state!=='object')throw Error('This file is not a supported .moz project.');
   return [...(Array.isArray(data.state.projectMaterials)?data.state.projectMaterials:[]),...(Array.isArray(data.state.importedMaterials)?data.state.importedMaterials:[])];
 }
 async function loadProjectFile(file,{recovery=false}={}){
   if(fileBusy||!file)return;
-  if(file.size>(recovery?500*1024*1024:300000000)){toast('Project exceeds the supported file size limit.');return false}
+  if(file.size>(recovery?MAX_RECOVERY_BYTES:MAX_PORTABLE_BYTES)){toast('Project exceeds the supported file size limit.');return false}
   if(window.MosaicSourceEditor?.isEditing()){toast('Apply or cancel the current transform before opening a project.');return}
   if([...state.patches.values()].some(p=>p.generating)){toast('Complete the current AI request before opening another project.');return}
   if(!recovery&&(state.master||state.reference)&&!window.confirm('Open this project and replace the current unsaved project?'))return false;
