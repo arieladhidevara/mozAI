@@ -181,14 +181,18 @@ async function saveProject(){
   try{
     const file=await buildProjectData();
     const blob=new Blob([JSON.stringify(file)],{type:'application/json'});
-    // Never report a successful download of a file our own importer rejects.
-    if(blob.size>MAX_PORTABLE_BYTES)throw Error('Project exceeds the supported 300 MB portable file size. Keep this workspace open; no project data was removed.');
+    // Preserve the ability to export every asset even if the legacy importer cannot open the archive.
+    const exceedsPortableLimit=blob.size>MAX_PORTABLE_BYTES;
     const name=(file.ui.projectName||'mozAI_project').replace(/[^a-z0-9_-]+/gi,'_').slice(0,48)||'mozAI_project';
     const url=URL.createObjectURL(blob),a=document.createElement('a');
     a.href=url;a.download=name+'.moz';document.body.appendChild(a);a.click();a.remove();void window.MosaicAccount?.track('project_saved');
     setTimeout(()=>URL.revokeObjectURL(url),20000);
-    toast('Saved '+a.download+' with editable images, masks, Groups and Master history.');
-    window.MosaicRecovery?.markSaved?.();
+    if(exceedsPortableLimit){
+      toast('Backup downloaded, but exceeds the current 300 MB reopen limit. Keep this workspace open.');
+    }else{
+      toast('Saved '+a.download+' with editable images, masks, Groups and Master history.');
+      window.MosaicRecovery?.markSaved?.();
+    }
     return true;
   }catch(error){toast('Save project failed: '+error.message);return false}
   finally{window.MozAIPerformance?.end('project-save',diagnostic);fileBusy=false;button.disabled=false;button.innerHTML=old}
