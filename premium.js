@@ -597,19 +597,19 @@ function prepareCroppedCreateLayer(image,region,originalPixels=null){
   return {mask,bbox,maskOffset:{x:bbox.x,y:bbox.y},paths,
     compact:{canvas:source,crop:sourceCrop}};
 }
-async function cleanCreatedSubject(image,prompt,progress){
+async function cleanCreatedSubject(image,prompt,progress,usageOperationId=crypto.randomUUID()){
   progress.update(85,'Locating the requested objects in the generated image...');
   const scale=Math.min(1,768/Math.max(image.width,image.height));
   const preview=makeCanvas(Math.max(1,Math.round(image.width*scale)),Math.max(1,Math.round(image.height*scale)));
   const ctx=preview.getContext('2d');ctx.fillStyle='#ddd';ctx.fillRect(0,0,preview.width,preview.height);ctx.drawImage(image,0,0,preview.width,preview.height);
   const intent=await window.MosaicAuth.request('/api/ai/object-intent',{
-    image:preview.toDataURL('image/jpeg',.86),prompt,createObject:true
+    image:preview.toDataURL('image/jpeg',.86),prompt,createObject:true,usageOperationId
   });
   if(intent.kind!=='object'||intent.confidence<.8||!intent.targets?.length)
     throw Error('The requested objects could not be located reliably.');
   progress.update(88,'SAM 3 is isolating the requested objects...');
   return refineCreateCutout(image,intent.targets,{
-    request:(path,options)=>window.MosaicAccount.request(path,options),makeCanvas,
+    request:(path,options)=>window.MosaicAccount.request(path,{...options,body:{...options.body,usageOperationId}}),makeCanvas,
     onProgress:(index,total,label)=>progress.update(88,'Isolating '+label+' ('+index+'/'+total+')...')
   });
 }
@@ -646,6 +646,7 @@ async function retryCreateCleanup(patchId){
 async function generateRegion(patchId,regenerate=false){
   const patch=state.patches.get(patchId);
   if(!patch||patch.generating||(!regenerate&&!patch.awaitingResult))return;
+  const usageOperationId=crypto.randomUUID();
   const groupAtStart=state.groups.find(group=>group.patchIds.includes(patchId));
   const activeAtStart=groupAtStart?.active??null;
   const choiceAtStart=core.groupChoiceVersion(groupAtStart),requestOrder=++regionalRequestSerial,projectAtStart=state.selectionGeneration;
@@ -680,12 +681,14 @@ async function generateRegion(patchId,regenerate=false){
       progress.update(20,'Checking OpenAI connection…');
       if(!await window.MosaicAuth.ensure())throw Error('OpenAI API key entry canceled.');
       const {payload,region,visibleMask}=capture;
+      payload.usageOperationId=usageOperationId;
+      if(!patch.manualName&&!patch.semanticNamed)void suggestSemanticName(patchId,patch.prompt,usageOperationId);
       progress.highlight(visibleMask);
       progress.update(24,patch.createObject?'Preparing scene-conditioned placement…':'Understanding the selected object…');
       if(!patch.createObject){
         try{
           const context=await window.MosaicAuth.request('/api/ai/edit-context',{
-            image:capture.contextImage,prompt:payload.prompt,selectedObjects:capture.selectedObjects
+            image:capture.contextImage,prompt:payload.prompt,selectedObjects:capture.selectedObjects,usageOperationId
           });
           if(context.confidence>=.8&&typeof context.targetObject==='string'&&context.targetObject.trim()){
             payload.targetObject=context.targetObject.trim().slice(0,120);
@@ -720,7 +723,7 @@ async function generateRegion(patchId,regenerate=false){
           throw Error('AI did not return a usable transparent cutout. Regenerate Create without applying this result.');
         let segmentation=null,cleanupWarning='';
         try{
-          segmentation=await cleanCreatedSubject(image,payload.prompt,progress);
+          segmentation=await cleanCreatedSubject(image,payload.prompt,progress,usageOperationId);
           image=segmentation.image;
           rgba=image.getContext('2d',{willReadFrequently:true}).getImageData(0,0,image.width,image.height).data;
         }catch(error){
@@ -1049,11 +1052,11 @@ async function openAreaPrompt() {
   $('areaPromptInput').value = '';clearReferenceFiles('area');
   showDialog('areaPromptDialog');
 }
-async function suggestSemanticName(patchId,prompt){
+async function suggestSemanticName(patchId,prompt,usageOperationId){
   if(!window.MosaicAuth?.isReady())return;
   try{
     const result=await window.MosaicAuth.request('/api/ai/option-name',{
-      prompt,category:core.categoryFromText(prompt)||'Region'
+      prompt,category:core.categoryFromText(prompt)||'Region',usageOperationId
     });
     const patch=state.patches.get(patchId);
     if(!patch||patch.manualName||!result.name)return;
@@ -1105,7 +1108,6 @@ function createRegionRequest(prompt,referenceImages=[],selectedMask=state.select
   // Option while OpenAI works triggers copy-on-write on that other Option.
   if(!objectSelection?.parts?.length)core.shareMaterialOptionMask(patch,group);
   window.MosaicObjects?.capture(patch,group,objectSelection);
-  void suggestSemanticName(patch.id,text);
   // The submitted mask is already an independent snapshot on patch.mask.
   // Keep the live selection and mask editor intact so another area can be
   // painted while this background AI request runs.

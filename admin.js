@@ -41,6 +41,11 @@ function table(host,rows){
       button.onclick=async()=>{try{await account.request('/api/admin',{method:'POST',body:{action:'revoke',id:row.id}});await load()}catch(error){$('adminError').textContent=error.message}};td.append(button);tr.append(td);
     }
     body.append(tr);
+    if(row._children?.length){
+      const children=row._children.map(child=>{const r=element('tr',undefined,'admin-operation-child');r.hidden=true;for(const key of fields){const td=element('td',String(child[key]??'—'));if(child._details)td.title=child._details;r.append(td)}return r});
+      const action=tr.cells[fields.indexOf('action')],toggle=element('button','▸ '+row.action,'btn btn-quiet compact admin-operation-toggle');toggle.type='button';toggle.setAttribute('aria-expanded','false');action.replaceChildren(toggle);
+      toggle.onclick=()=>{const open=toggle.getAttribute('aria-expanded')!=='true';toggle.setAttribute('aria-expanded',String(open));toggle.textContent=(open?'▾ ':'▸ ')+row.action;for(const r of children)r.hidden=!open};body.append(...children);
+    }
   }
   t.append(head,body);wrap.append(t);host.append(wrap);
 }
@@ -76,6 +81,35 @@ function usageRow(g){
   tokens:usage,cached:prettyNumber(cached),estimated_cost:cost,
   duration:g.duration_ms==null?'—':(g.duration_ms/1000).toFixed(2)+'s',
   _details:'Status: '+(g.status||'—')+' | Input: '+prettyNumber(g.input_tokens)+' | Output: '+prettyNumber(g.output_tokens)+' | Cached: '+prettyNumber(cached)+' | Cost basis: '+(g.estimated_cost_usd==null?'Unreported':d.cost_upper_estimate===1?'Standard rates; cache unknown':'Reported usage estimate')};
+}
+function operationRow(group){
+  const label=({edit:'Masking',master:'Master',harmonize:'Harmonize',sam3:'SAM3',chat:'AI chat','object-map':'Object map'})[group.operation]||group.operation;
+  const status=group.status&&group.status!=='success'?' · '+group.status:'';
+  const historical=group.link==='historical'?' · estimated grouping':group.link==='unlinked'?' · unlinked':'';
+  const row={time:localTime(group.created_at),action:label+status+historical+' ('+group.calls.length+' calls)',model:'—',api:'—',tokens:prettyNumber(group.total_tokens),cached:prettyNumber(group.cached_tokens),
+    estimated_cost:costSummary(group),duration:group.duration_ms==null?'—':(group.duration_ms/1000).toFixed(2)+'s',
+    _details:'Sum of API durations, not wall-clock time. '+(group.pending?group.pending+' pending calls. ':'')+(group.link==='historical'?'Historical grouping inferred from adjacent requests. ':'')+'Expand for individual provider calls.',
+    _children:group.calls.map(usageRow)};
+  return row;
+}
+const averageNumber=value=>value==null?'—':Number(value).toLocaleString('en-US',{maximumFractionDigits:2});
+function averageCards(host,averages){
+  if(!averages)return;
+  const {mask,project,user}=averages;
+  host.append(element('h3','Average usage & cost'));
+  const grid=element('div',undefined,'admin-chart-grid');
+  for(const [title,row,fields] of [
+    ['Per AI mask',mask,[['API calls','calls'],['Tokens','tokens']]],
+    ['Per project',project,[['AI masks','masking'],['Harmonize','harmonize'],['Master','master'],['SAM3','sam3'],['AI chat','chat'],['Supporting analyses','analyses'],['Wand','wand'],['Auto Create','auto_create'],['Mask adjustments','mask_edits'],['Exports','exports'],['Tokens','tokens']]],
+    ['Per registered user',user,[['Projects','projects'],['AI masks','masking'],['Harmonize','harmonize'],['Master','master'],['SAM3','sam3'],['AI chat','chat'],['Supporting analyses','analyses'],['Wand','wand'],['Auto Create','auto_create'],['Mask adjustments','mask_edits'],['Exports','exports'],['Tokens','tokens']]]
+  ]){
+    const box=element('section',undefined,'admin-chart admin-average-card');
+    box.append(element('h3',title),element('strong',prettyMoney(row.cost),'admin-average-cost'),element('p','Known estimated cost · '+row.count+' '+(title==='Per AI mask'?'mask attempts':title==='Per project'?'projects':'users'),'usage-note'));
+    if(row.unknown_cost_records||row.pending)box.append(element('p',row.unknown_cost_records+' unreported costs · '+row.pending+' pending calls','usage-note'));
+    for(const [name,key] of fields){const line=element('div',undefined,'admin-average-line');line.append(element('span',name),element('b',averageNumber(row[key])));box.append(line)}
+    grid.append(box);
+  }
+  host.append(grid,element('p','All-time recorded usage. Averages include inactive registered users and projects with no AI calls; project averages exclude unassigned calls. Mask costs include linked supporting calls; '+mask.historical_groups+' historical groups inferred and '+mask.unlinked_groups+' unlinked masks. Unknown charges are excluded from known cost, not assumed free.','usage-note'));
 }
 function metrics(host,values){
   const grid=element('div',undefined,'admin-metrics');
@@ -153,8 +187,8 @@ function showProject(host,data){
     element('p','Project ID: '+data.project.id+' · '+(data.user?.email||data.project.user_id),'usage-note'));
   usageCards(host,data.summary);
   usageCharts(host,data.summary,data.daily);
-  host.append(element('h3','Generation history'));
-  table(host,data.generations.map(usageRow));
+  host.append(element('h3','Operation history'),element('p','One row per recorded operation. Expand to see each provider call. Historical groupings are estimates; unmatched calls remain separate. Duration is summed API time.','usage-note'));
+  table(host,data.operation_groups?data.operation_groups.map(operationRow):data.generations.map(usageRow));
   if(data.truncated)host.append(element('p','Only the first 1,000 generation records are shown.','usage-note'));
   host.append(element('p','Images and prompts remain in the user browser or saved .moz files, not admin analytics. Only metadata is available.','usage-note'));
 }
@@ -176,7 +210,7 @@ async function load(){
     }else if(view==='overview'){
       const s=result.data.summary;
       metrics(content,{'Registered users':prettyNumber(s.users),'Projects':prettyNumber(s.projects),'Generation requests':prettyNumber(s.edits),'Image downloads':prettyNumber(s.exports)});
-      usageCards(content,s);usageCharts(content,s,result.data.daily);
+      averageCards(content,result.data.averages);usageCards(content,s);usageCharts(content,s,result.data.daily);
       content.append(element('h3','Usage per user'));
       const rows=[...result.data.users].sort((a,b)=>b.edits-a.edits).slice(0,10);
       const list=element('div',undefined,'admin-user-summary');
