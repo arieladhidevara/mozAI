@@ -29,3 +29,12 @@ test('usage history combines session reason and estimate status in eight columns
  assert.equal(Object.keys(result).filter(key=>!key.startsWith('_')).length,8);
  assert.match(result._details,/Input: 3,000/);
 });
+
+test('admin timestamps display local time with daylight saving and correct date rollover',()=>{
+ const source=fs.readFileSync(path.join(__dirname,'../admin.js'),'utf8');
+ const context=vm.createContext({window:{MosaicAccount:{current:()=>null,ready:()=>Promise.resolve(null)},addEventListener(){}},document:{getElementById:()=>({})}});
+ new vm.Script(source).runInContext(context);
+ assert.match(vm.runInContext("localTime('2026-12-05T07:30:00Z','America/Los_Angeles')",context),/Dec 4, 2026.*11:30:00 PM PST/);
+ assert.match(vm.runInContext("localTime('2026-07-05T06:30:00Z','America/Los_Angeles')",context),/Jul 4, 2026.*11:30:00 PM PDT/);
+ assert.equal(vm.runInContext('localTime(null)',context),'—');
+});

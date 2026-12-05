@@ -51,6 +51,14 @@ function costSummary(row){
  const amount=prettyMoney(row.estimated_cost_usd),unknown=row.unknown_cost_records||0,upper=row.upper_estimate_records||0;
  return amount+(unknown?' + unknown ('+unknown+')':'')+(upper?' · '+upper+' no-cache estimates':'');
 }
+// Keep provider timestamps in UTC in storage. Render table timestamps in the
+// viewer's browser time zone, including automatic daylight-saving changes.
+function localTime(value,timeZone=Intl.DateTimeFormat().resolvedOptions().timeZone){
+ if(value==null||value==='')return '—';
+ const date=new Date(value);
+ if(!Number.isFinite(date.getTime()))return '—';
+ return new Intl.DateTimeFormat('en-US',{timeZone,month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit',hour12:true,timeZoneName:'short'}).format(date);
+}
 function usageRow(g){
  const d=g.usage_details||{},response=d.responses_api===1,phase=d.response_phase;
  const operation=phase===1?'Response anchor':phase===2?'Response branch':
@@ -67,7 +75,7 @@ function usageRow(g){
  const api=response||oldController?'Responses':image?'Direct / legacy':'';
  const usage=prettyNumber(g.total_tokens);
  const cost=g.estimated_cost_usd==null?'Unreported':prettyMoney(g.estimated_cost_usd)+(d.cost_upper_estimate===1?' (standard rates)':'');
- return {time:g.created_at,action:type+(g.status&&g.status!=='success'?' · '+g.status:'')+(image&&g.quality?' · '+g.quality:''),
+ return {time:localTime(g.created_at),action:type+(g.status&&g.status!=='success'?' · '+g.status:'')+(image&&g.quality?' · '+g.quality:''),
   model:g.model,session:api?(api+(session!=='—'?' · '+session:'')):session,
   tokens:usage,cached:prettyNumber(cached),estimated_cost:cost,
   duration:g.duration_ms==null?'—':(g.duration_ms/1000).toFixed(2)+'s',
@@ -136,7 +144,7 @@ function showUser(host,data){
   usageCards(host,data.summary);
   usageCharts(host,data.summary,data.daily);
   host.append(element('h3','Projects ('+data.projects.length+')'));
-  const rows=data.projects.map(p=>({id:p.id,created_at:p.created_at,edits:p.edits,masking:p.masking,
+  const rows=data.projects.map(p=>({id:p.id,created_at:localTime(p.created_at),edits:p.edits,masking:p.masking,
     master:p.master,harmonize:p.harmonize,total_tokens:prettyNumber(p.total_tokens),
     known_estimated_usd:costSummary(p),unreported_image_costs:p.unknown_image_cost_records}));
   table(host,rows);
