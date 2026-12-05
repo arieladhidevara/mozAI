@@ -82,9 +82,25 @@ async function request(path,body={}){
   const imageEdit=/^\/api\/ai\/(master|edit|harmonize)$/.test(path)&&typeof body.base==='string'&&projectId&&actor;
   if(baseReference&&(baseReference.actor!==actor||baseReference.projectId!==projectId))baseReference=null;
   const saved=imageEdit&&baseReference?.base===body.base?baseReference:null;
-  const result=await window.MosaicAccount.request(path,{method:'POST',body:{...body,projectId,usageOperationId:body.usageOperationId||crypto.randomUUID(),...(/^\/api\/ai\/(master|edit|harmonize)$/.test(path)?{requestId:body.requestId||crypto.randomUUID()}:{}),...(saved?{baseImageReference:saved.token}:{})}});
+  const usageOperationId=body.usageOperationId||crypto.randomUUID();
+  const primary=/^\/api\/ai\/(master|edit|harmonize)$/.test(path);
+  const requestId=primary?(body.requestId||crypto.randomUUID()):undefined;
+  const common={...body,projectId,usageOperationId,...(primary?{requestId}:{}),...(saved?.token?{baseImageReference:saved.token}:{})};
+  let result;
+  if(saved?.handle&&path!=='/api/ai/master'){
+    const compact={...common,baseImageHandle:saved.handle};delete compact.base;
+    try{result=await window.MosaicAccount.request(path,{method:'POST',body:compact});}
+    catch(error){
+      if(error.code!=='BASE_REFERENCE_REQUIRED')throw error;
+      // Only a verified explicit file rejection may retry. Never retry timeout.
+      if(window.MosaicAccount.current()?.id!==actor||await window.MosaicAccount.projectId()!==projectId)throw Error('Project changed before the Base could be resent.');
+      baseReference=null;
+      const fallback={...common,requestId:crypto.randomUUID()};delete fallback.baseImageReference;
+      result=await window.MosaicAccount.request(path,{method:'POST',body:fallback});
+    }
+  }else result=await window.MosaicAccount.request(path,{method:'POST',body:common});
   if(imageEdit&&Object.prototype.hasOwnProperty.call(result,'baseImageReference')&&window.MosaicAccount.current()?.id===actor&&await window.MosaicAccount.projectId()===projectId){
-    baseReference=result.baseImageReference?{actor,projectId,base:body.base,token:result.baseImageReference}:null;
+    baseReference=result.baseImageReference||result.baseImageHandle?{actor,projectId,base:body.base,token:result.baseImageReference,handle:result.baseImageHandle}:null;
   }
   if(result.generationId)window.dispatchEvent(new CustomEvent('mosaic:generation',{detail:{recorded:result.usageRecorded}}));
   return result;
