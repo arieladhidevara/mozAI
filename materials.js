@@ -3,7 +3,7 @@ import './premium.js';
 const core=window.MosaicCore,{state,canvas}=core;
 const $=id=>document.getElementById(id);
 const panel=$('materialsPanel'),viewport=$('viewport'),projectGrid=$('projectMaterialGrid'),library=$('libraryMaterialGrid');
-const api='/api/materials',mime='application/x-mozai-material';
+const api='/api/materials';
 const imagePath=url=>api+'?image='+encodeURIComponent(url);
 const isFlat=asset=>Boolean(asset.reference&&asset.reference!==asset.thumbnail&&!/\/thumbnail\//i.test(asset.reference));
 const resolvedAssets=new Map();
@@ -29,17 +29,37 @@ function tile(asset){
   img.addEventListener('error',()=>{if(img.dataset.fallback)return;img.dataset.fallback='1';img.src=asset.thumbnail;});
   const label=document.createElement('span');label.textContent=asset.title;b.append(img,label);
   const handle=document.createElement('span');handle.className='material-touch-handle';handle.textContent='⤧';handle.setAttribute('aria-hidden','true');b.append(handle);
-  let touchPointer=null;
-  handle.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse')return;e.preventDefault();e.stopPropagation();touchPointer=e.pointerId;handle.setPointerCapture(e.pointerId);startDrag(asset);showTouchGhost(img,e);});
-  handle.addEventListener('pointermove',e=>{if(touchPointer!==e.pointerId||!drag)return;e.preventDefault();e.stopPropagation();moveGhost(e);updateDrag(pointerTarget(e));});
-  handle.addEventListener('pointerup',e=>{if(touchPointer!==e.pointerId)return;e.preventDefault();e.stopPropagation();touchPointer=null;void completeDrop(pointerTarget(e));});
-  handle.addEventListener('pointercancel',()=>{touchPointer=null;clearDrag()});
-  handle.addEventListener('lostpointercapture',()=>{if(touchPointer!==null){touchPointer=null;clearDrag()}});
-  b.addEventListener('dragstart',e=>{
-    startDrag(asset);e.dataTransfer.effectAllowed='copy';e.dataTransfer.setData(mime,asset.id);
-    if(img.complete&&img.naturalWidth){const node=makeGhost(img);node.style.left='0px';node.style.top='0px';e.dataTransfer.setDragImage(node,24,24);}
+  // Do not let Safari/Chrome generate their own rectangular snapshot of the tile.
+  // A pointer-controlled ghost is rendered independently of the browser drag UI.
+  b.draggable=false;
+  b.addEventListener('dragstart',e=>{e.preventDefault();e.stopImmediatePropagation()});
+  b.addEventListener('contextmenu',e=>{if(e.target.closest('.material-touch-handle')||e.target===img)e.preventDefault()});
+  let pointer=null;
+  b.addEventListener('pointerdown',e=>{
+    if(!e.isPrimary||e.button!==0||pointer)return;
+    if(e.pointerType!=='mouse'&&!e.target.closest('.material-touch-handle'))return;
+    e.preventDefault();e.stopPropagation();
+    pointer={id:e.pointerId,x:e.clientX,y:e.clientY,touch:e.pointerType!=='mouse',started:false};
+    b.setPointerCapture(e.pointerId);
   });
-  b.addEventListener('dragend',clearDrag);return b;
+  b.addEventListener('pointermove',e=>{
+    if(pointer?.id!==e.pointerId)return;
+    if(pointer.started&&!drag){pointer=null;return;}
+    if(!pointer.started){
+      if(Math.hypot(e.clientX-pointer.x,e.clientY-pointer.y)<4)return;
+      pointer.started=true;startDrag(asset);makeGhost(img);document.body.classList.add('material-dragging');
+    }
+    e.preventDefault();e.stopPropagation();moveGhost(e,pointer.touch);updateDrag(pointerTarget(e));
+  });
+  b.addEventListener('pointerup',e=>{
+    if(pointer?.id!==e.pointerId)return;
+    const started=pointer.started;pointer=null;
+    if(b.hasPointerCapture(e.pointerId))b.releasePointerCapture(e.pointerId);
+    if(started){e.preventDefault();e.stopPropagation();void completeDrop(pointerTarget(e))}
+  });
+  const cancel=e=>{if(pointer?.id!==e.pointerId)return;pointer=null;clearDrag()};
+  b.addEventListener('pointercancel',cancel);b.addEventListener('lostpointercapture',cancel);
+  return b;
 }
 function refreshProject(){
   const items=projectItems();
@@ -77,11 +97,11 @@ async function load(more){
 $('materialSearch').addEventListener('input',()=>{requestVersion++;clearTimeout(searchTimer);searchTimer=setTimeout(()=>{ $('materialLoadMore').textContent='Load more';delete $('materialLoadMore').dataset.retry;void load(false)},250)});
 $('materialLoadMore').addEventListener('click',()=>{const b=$('materialLoadMore');const retry=b.dataset.retry;delete b.dataset.retry;b.textContent='Load more';void load(retry?offset>0:true)});
 function makeGhost(img){
-  ghost=document.createElement('canvas');ghost.width=48;ghost.height=48;ghost.className='material-drag-ghost';
-  const c=ghost.getContext('2d');c.beginPath();c.arc(24,24,23,0,Math.PI*2);c.clip();c.drawImage(img,0,0,48,48);document.body.append(ghost);return ghost;
+  ghost=document.createElement('img');ghost.alt='';ghost.draggable=false;
+  ghost.className='material-drag-ghost';ghost.src=img.currentSrc||img.src;
+  document.body.append(ghost);return ghost;
 }
-function moveGhost(e){if(ghost){ghost.style.left=(e.clientX-24)+'px';ghost.style.top=(e.clientY-52)+'px';}}
-function showTouchGhost(img,e){if(img.complete&&img.naturalWidth){makeGhost(img);moveGhost(e);}}
+function moveGhost(e,touch=false){if(ghost){ghost.style.left=(e.clientX-24)+'px';ghost.style.top=(e.clientY-(touch?54:24))+'px';}}
 function startDrag(asset){
   clearDrag();drag=asset;previewImage=new Image();const current=previewImage;
   current.onload=()=>{if(previewImage===current&&drag===asset)drawHover()};
@@ -90,7 +110,7 @@ function startDrag(asset){
 function pointerTarget(e){return {target:document.elementFromPoint(e.clientX,e.clientY)||document.body,clientX:e.clientX,clientY:e.clientY};}
 function clearPreview(){hover=null;preview.classList.add('hidden');if(preview.width)preview.getContext('2d').clearRect(0,0,preview.width,preview.height);}
 function setPrompt(form){if(promptTarget===form)return;promptTarget?.classList.remove('material-drop-target');promptTarget=form;promptTarget?.classList.add('material-drop-target');}
-function clearDrag(){drag=null;previewImage=null;ghost?.remove();ghost=null;clearPreview();setPrompt(null);}
+function clearDrag(){drag=null;previewImage=null;ghost?.remove();ghost=null;document.body.classList.remove('material-dragging');clearPreview();setPrompt(null);}
 function targetAt(event){
   const form=event.target.closest?.('.reference-prompt-target');
   if(form&&form.getClientRects().length)return {form};
@@ -110,10 +130,6 @@ function drawHover(){
   c.globalCompositeOperation='destination-in';c.drawImage(crop.mask,x,y);c.globalCompositeOperation='source-over';
   preview.classList.remove('hidden');
 }
-function onDragOver(e){
-  if(!drag)return;
-  e.preventDefault();e.stopImmediatePropagation();const valid=updateDrag(e);e.dataTransfer.dropEffect=valid?'copy':'none';
-}
 function updateDrag(e){const {form,group}=targetAt(e);setPrompt(form||null);if(group!==hover){clearPreview();hover=group||null;if(hover)drawHover();}return Boolean(form||group);}
 async function materialFile(asset){
   asset=await resolveFlat(asset);
@@ -121,10 +137,6 @@ async function materialFile(asset){
   const blob=await response.blob();if(!/^image\/(jpeg|png|webp)$/.test(blob.type)||!blob.size)throw Error('Invalid material reference.');
   const ext=blob.type==='image/jpeg'?'jpg':blob.type.split('/')[1];
   const file=new File([blob],asset.id+'.'+ext,{type:blob.type});file.mozMaterial=asset;return file;
-}
-async function onDrop(e){
-  if(!drag)return;
-  e.preventDefault();e.stopImmediatePropagation();return completeDrop(e);
 }
 async function completeDrop(e){
   if(!drag)return;
@@ -138,10 +150,8 @@ async function completeDrop(e){
     await window.MosaicPremium.applyLibraryMaterial(group,file);
   }catch(error){core.toast(error.message);}
 }
-document.addEventListener('dragover',onDragOver,true);
-document.addEventListener('drop',onDrop,true);
-document.addEventListener('dragend',clearDrag,true);
-document.addEventListener('dragleave',e=>{if(drag&&!e.relatedTarget){clearPreview();setPrompt(null)}},true);
+window.addEventListener('blur',clearDrag);
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&drag)clearDrag()});
 window.addEventListener('mosaic:projectloaded',()=>{clearDrag();refreshProject()});
 window.MosaicMaterials={refreshProject,recordUsed,setTab};
 if(window.MosaicMobile?.isMobile())setTab(window.MosaicMobile.active()==='materials');

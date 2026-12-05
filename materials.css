@@ -32,3 +32,9 @@
 }
 
 .material-drag-ghost{position:fixed;width:48px;height:48px;pointer-events:none;background:transparent;border:0;box-shadow:none;z-index:2147483640;left:0;top:0}
+
+/* The drag sphere is a standalone image, not a browser-generated tile snapshot. */
+.material-tile{-webkit-user-drag:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.material-tile img{-webkit-user-drag:none;-webkit-touch-callout:none}
+body>img.material-drag-ghost{display:block!important;position:fixed!important;width:48px!important;height:48px!important;min-width:0!important;min-height:0!important;max-width:none!important;max-height:none!important;object-fit:contain!important;aspect-ratio:1!important;border-radius:50%!important;clip-path:circle(50% at 50% 50%)!important;-webkit-clip-path:circle(50% at 50% 50%)!important;background:transparent!important;border:0!important;padding:0!important;margin:0!important;box-shadow:none!important;outline:0!important;pointer-events:none!important;z-index:2147483640!important;}
+body.material-dragging{cursor:grabbing}

@@ -29,3 +29,15 @@ test('extracts real flat color map from v3 preview metadata, never a sphere',()=
   assert.equal(imageURL(color.replace('_Color','_NormalDX')),null);
   assert.equal(imageURL('https://f003.backblazeb2.com/file/other/private_Color.jpg'),null);
 });
+
+test('material drag uses pointer capture and a standalone circular ghost, never a native tile snapshot',()=>{
+  const fs=require('node:fs'),path=require('node:path');
+  const js=fs.readFileSync(path.join(__dirname,'../materials.js'),'utf8');
+  const css=fs.readFileSync(path.join(__dirname,'../materials.css'),'utf8');
+  assert.match(js,/b\.draggable=false/);
+  assert.match(js,/b\.setPointerCapture/);
+  assert.match(js,/ghost=document\.createElement\('img'\)/);
+  assert.doesNotMatch(js,/setDragImage/);
+  assert.match(css,/clip-path:circle\(50% at 50% 50%\)!important/);
+  assert.match(css,/background:transparent!important/);
+});
