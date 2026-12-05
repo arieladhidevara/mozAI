@@ -11,7 +11,7 @@
 ## Implemented in this branch
 
 - Cache only immutable Base JPEG encodings by canvas identity and dimensions. Mutable compositions bypass the cache.
-- Portable save and open use the same existing 300,000,000 byte limit; oversized exports fail clearly rather than downloading an unreadable file. PNG dimensions are preflighted before decoding.
+- Portable save warns when an export exceeds the existing 300,000,000 byte reopen limit, but still downloads the complete backup and does not mark the workspace safely saved. No existing export ability is removed. PNG dimensions are preflighted before decoding.
 - Recovery retries after its first write failure and distinguishes pending from fully persisted revisions.
 - Reserve image requests atomically using account/environment/project/operation/request ID. Distinct steps in one usage operation retain separate request IDs. Duplicate transport requests return a conflict instead of calling the provider twice. This does not guarantee provider-side exactly-once execution or recover lost generated image bytes.
 - Provider timeouts are reported as ambiguous; do not automatically retry.
