@@ -681,11 +681,6 @@ async function retryCreateCleanup(patchId){
     renderGroups();render();
   }
 }
-const semanticContextCache=window.MozAISemanticContext?.create();
-window.addEventListener?.('mosaic:projectloaded',()=>semanticContextCache?.clear());
-window.addEventListener?.('mosaic:projectreset',()=>semanticContextCache?.clear());
-window.addEventListener?.('mosaic:account',()=>semanticContextCache?.clear());
-window.addEventListener?.('mosaic:keyconnected',()=>semanticContextCache?.clear());
 async function generateRegion(patchId,regenerate=false){
   const patch=state.patches.get(patchId);
   if(!patch||patch.generating||(!regenerate&&!patch.awaitingResult))return;
@@ -727,18 +722,13 @@ async function generateRegion(patchId,regenerate=false){
       payload.usageOperationId=usageOperationId;
       if(!patch.manualName&&!patch.semanticNamed)void suggestSemanticName(patchId,patch.prompt,usageOperationId);
       progress.highlight(visibleMask);
-      progress.update(24,patch.createObject?'Preparing scene-conditioned placement…':'Understanding the selected object…');
-      if(!patch.createObject){
-        try{
-          const input={image:capture.contextImage,prompt:payload.prompt,selectedObjects:capture.selectedObjects};
-          const actor=window.MosaicAccount?.current?.();
-          const scope=actor?.id&&state.reference?JSON.stringify([actor.id,state.selectionGeneration,state.localProjectId||null]):null;
-          const load=()=>window.MosaicAuth.request('/api/ai/edit-context',{...input,usageOperationId});
-          const context=semanticContextCache?await semanticContextCache.resolve(scope,input,load):await load();
-          if(context.confidence>=.8&&typeof context.targetObject==='string'&&context.targetObject.trim()){
-            payload.targetObject=context.targetObject.trim().slice(0,120);
-          }
-        }catch{progress.update(28,'Using the original prompt and selection…')}
+      progress.update(24,patch.createObject?'Preparing scene-conditioned placement…':'Preparing selected material surface…');
+      // The exact mask already locates the selected surface. Inferred labels can
+      // hallucinate neighboring objects (e.g. water beside reflective paving)
+      // and contaminate every later material Option. Keep labels for UI only.
+      if(!patch.createObject&&!payload.editIntent){
+        delete payload.targetObject;
+        payload.regions=[];
       }
       if(state.patches.get(patchId)!==patch||state.selectionGeneration!==projectAtStart){patch.generating=false;progress.done('Project changed; edit skipped.');return}
       message(patch.createObject?'Creating a transparent foreground object using scene lighting and perspective…':'Generating only the selected area with nearby architectural context…');
