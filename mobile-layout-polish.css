@@ -176,8 +176,19 @@ body>img.material-drag-ghost.material-drag-ghost-touch{
   #inspectorPanel #mobileEditPane[data-composer=area]>.composition-chat,
   #inspectorPanel #mobileEditPane[data-composer=full]>#quickAreaPromptForm,
   #inspectorPanel #mobileEditPane>#quickAreaPromptForm.hidden{display:none!important}
-  #inspectorPanel #mobileEditPane .composition-chat{flex:1 1 auto!important;min-height:0!important}
-  #inspectorPanel #mobileEditPane .copilot-thread{flex:1 1 auto!important;min-height:0!important;overflow:auto!important}
+  #inspectorPanel #mobileEditPane .composition-chat{flex:0 0 auto!important;min-height:0!important}
+  #inspectorPanel #mobileEditPane .copilot-thread{flex:0 0 auto!important;min-height:0!important;max-height:none!important;overflow:visible!important;padding:0!important}
+  #inspectorPanel #mobileEditPane .copilot-empty,
+  #inspectorPanel #mobileEditPane .copilot-context,
+  #inspectorPanel #mobileEditPane .copilot-thread:not(:has(>.copilot-message,>#copilotGenerationProgress)),
+  #inspectorPanel #mobileEditPane .quick-area-title,
+  #inspectorPanel #mobileEditPane .full-image-label{display:none!important}
+  #inspectorPanel #mobileEditPane #compositionChatForm{
+    order:-1!important;flex:0 0 auto!important;display:flex!important;
+    flex-direction:column!important;align-items:stretch!important;
+    width:100%!important;min-width:0!important;padding:0!important;margin:0!important;gap:0!important;
+  }
+  #inspectorPanel #mobileEditPane .chat-status:empty{display:none!important}
   #inspectorPanel #mobileEditPane .chat-prompt-row,
   #inspectorPanel #mobileEditPane #quickAreaPromptForm .prompt-input-row{
     display:grid!important;grid-template-columns:minmax(0,1fr) 40px 40px!important;
@@ -207,11 +218,11 @@ body>img.material-drag-ghost.material-drag-ghost-touch{
   }
   #inspectorPanel #mobileEditPane #chatGenerate,
   #inspectorPanel #mobileEditPane .quick-generate{
-    grid-column:3!important;grid-row:1!important;font-size:0!important;
+    grid-column:3!important;grid-row:1!important;font:600 23px/1 system-ui,sans-serif!important;
     color:#f4eaff!important;background:#8c55c5!important;border:1px solid #b88fe9!important;
   }
   #inspectorPanel #mobileEditPane #chatGenerate::after,
-  #inspectorPanel #mobileEditPane .quick-generate::after{content:'↑';font-size:23px;line-height:1}
+  #inspectorPanel #mobileEditPane .quick-generate::after{display:none!important;content:none!important}
   #inspectorPanel #mobileEditPane #quickAreaPromptForm #quickPromptMorePanel{
     position:static!important;inset:auto!important;order:9!important;
     width:100%!important;height:auto!important;max-height:none!important;min-width:0!important;
@@ -261,4 +272,33 @@ body>img.material-drag-ghost.material-drag-ghost-touch{
 }
 @media(prefers-reduced-motion:reduce){
   #inspectorPanel .material-grid .material-tile img{transition:none!important}
+}
+
+/* The two mobile composers occupy precisely the same top-aligned row.
+   Use actual button text instead of pseudo-element arrows overridden by older styles. */
+@media(max-width:850px){
+  #inspectorPanel[data-mobile-tab=ai]>#mobileEditPane{justify-content:flex-start!important;align-items:stretch!important}
+  #inspectorPanel #mobileEditPane #compositionChatForm>.chat-prompt-row,
+  #inspectorPanel #mobileEditPane #quickAreaPromptForm>.prompt-input-row{
+    flex:0 0 68px!important;height:68px!important;min-height:68px!important;
+    grid-template-rows:54px!important;align-content:center!important;
+  }
+  #inspectorPanel #mobileEditPane #compositionChatForm .prompt-add-reference,
+  #inspectorPanel #mobileEditPane #quickAreaPromptForm #quickAreaReferenceButton,
+  #inspectorPanel #mobileEditPane #compositionChatForm #chatGenerate,
+  #inspectorPanel #mobileEditPane #quickAreaPromptForm .quick-generate{
+    box-sizing:border-box!important;align-self:center!important;justify-self:center!important;
+    width:40px!important;min-width:40px!important;max-width:40px!important;
+    height:40px!important;min-height:40px!important;max-height:40px!important;
+    padding:0!important;margin:0!important;
+  }
+  #inspectorPanel #mobileEditPane #compositionChatForm #chatGenerate,
+  #inspectorPanel #mobileEditPane #quickAreaPromptForm .quick-generate{
+    font:600 23px/1 system-ui,sans-serif!important;overflow:hidden!important;
+  }
+  html.moz-keyboard-open #inspectorPanel #mobileEditPane #compositionChatForm>.chat-prompt-row,
+  html.moz-keyboard-open #inspectorPanel #mobileEditPane #quickAreaPromptForm>.prompt-input-row{
+    flex-basis:82px!important;height:82px!important;min-height:82px!important;
+    grid-template-rows:58px!important;
+  }
 }
