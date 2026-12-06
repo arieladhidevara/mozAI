@@ -22,13 +22,23 @@
         {
           "key": "Permissions-Policy",
           "value": "camera=(), microphone=(), geolocation=()"
+        },
+        {
+          "key": "Content-Security-Policy-Report-Only",
+          "value": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob: https:; font-src 'self' data: https://fonts.gstatic.com; connect-src 'self' https: wss:; worker-src 'self' blob:; media-src 'self' blob: https:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self' https:"
         }
       ]
     }
   ],
   "rewrites": [
-    {"source":"/api/materials","destination":"/api/activity?_mozai_mode=materials"},
-    {"source":"/api/ai/reveal-context","destination":"/api/ai/generate?_mozai_mode=reveal-context"},
+    {
+      "source": "/api/materials",
+      "destination": "/api/activity?_mozai_mode=materials"
+    },
+    {
+      "source": "/api/ai/reveal-context",
+      "destination": "/api/ai/generate?_mozai_mode=reveal-context"
+    },
     {
       "source": "/api/ai/edit",
       "destination": "/api/ai/generate?_mozai_mode=edit"

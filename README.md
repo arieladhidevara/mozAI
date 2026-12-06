@@ -29,7 +29,7 @@ The prompt can also be copied directly from the interface. Manual image processi
 - Objects own masks and independent Options; Groups are explicit containers. Use **+ beside Groups** for a manual Group or **AI group** to apply the initial scene suggestions. Move objects using their right-side group menu or **Add to group** in a multi-selection prompt. **Merge to object** is the explicit persistent mask union.
 - Use **Pointer** to move or reshape an applied image and its mask together. Use the option's **Edit** action to change only its selection. **Edit** beside Base, Master, or a pending upload opens the image position editor. Changes to one option preserve source images shared by other options.
 - Maximum import size defaults to 2400 pixels on the longest side to limit browser memory; hidden Base image can be imported at up to 4000 pixels.
-- Live project data is kept **in browser memory** and refresh clears unsaved changes. Use **Save project** before leaving and **Open project** to restore it. Editable image content remains local. Account access and metadata analytics use Supabase in production, with an isolated file store for local developer mode.
+- Live project data remains local. Inactive image assets can be offloaded to IndexedDB, and temporary local recovery snapshots are retained for 24 hours. Use **Save project** for permanent portable copies and **Open project** to restore. Editable image content remains local. Account access and metadata analytics use Supabase in production, with an isolated file store for local developer mode.
 - Final AI harmonization is done manually and can still reinterpret visual references.
 
 ## Run locally
@@ -52,7 +52,7 @@ npm run dev:local
 The local server serves the current editor and same-origin routes, including `/api/ai/object-map`. The selection workflow uses a saved object map and requires no Hugging Face Space or browser-model download.
 
 Open http://127.0.0.1:8000, click **Connect AI**, and enter your OpenAI API
-key. Local auto-login uses an isolated development account; production requires Supabase setup described in [Phase 2 setup](docs/phase2-setup.md). The OpenAI key is forwarded by the same-origin server for each OpenAI request; optional browser remembering reconnects it after refresh.
+key. Local auto-login uses an isolated development account; production requires Supabase setup described in [Phase 2 setup](docs/phase2-setup.md). The account's encrypted OpenAI key is retrieved by the same-origin server for each OpenAI request.
 
 Run the Node.js server or use Vercel for both application authentication and AI endpoints. Opening `index.html` directly cannot establish an application session.
 
@@ -89,7 +89,7 @@ limit BYOK generation when depleted. See [onboarding setup](docs/onboarding.md).
 2a. **Generate Master from Base** uses **high** image quality for a full-resolution first Master; **Advanced Settings** provides Low / Medium / High quality for **AI Edit** (default Medium) and **Harmonize** (default High). Preferences are saved in each `.moz` project; older projects use these defaults.
 3. **AI Edit** crops the selected mask bounds with 15% context padding based on the longest dimension (minimum 48px per side), clipped to the canvas edges. It sends the proportional collage crop and transparent mask, the full current composition as scene context, original Base geometry, crop coordinates, the Group's object description, prompt notes and any attached references. Material changes preserve the selected object's identity and details (for example a door's frame and hardware), rather than requesting a material swatch. Colored Region Guide images are never sent to the image-generation endpoint. Output uses the model's supported `auto` size and is fitted back to the captured crop window, then clipped to the exact submitted mask.
 4. The returned **crop-only output** is resized to the original crop window and composited into the correct position on a transparent full-size working layer. The original selection mask limits the applied pixels; all pixels outside the selected area remain unchanged. Use **✦ Regen** on an option to retry or regenerate; this does not erase the approved option if generation fails.
-5. **Harmonize** sends the full approved collage and Base (no local crop) at the selected Harmonize quality to produce a new full Master. Base is always included, regardless of the geometry toggle. The Groups panel retains prior alternatives, and Master 2/3/etc. appear in the Master Versions browser. Previous editable snapshots remain in memory for branching.
+5. **Harmonize** sends the full approved collage and Base (no local crop) at the selected Harmonize quality to produce a new full Master. Base is always included, regardless of the geometry toggle. The original Base remains unchanged. Generated appearance is stored as cropped per-object Options, with earlier Options retained; the current workflow does not accumulate a separate full-scene Harmonize archive.
 
 Before each regional generation, a small purple selection preview goes to `/api/ai/edit-context` using the existing saved key. Vision identifies the selected object(s) and adds that description to the image-edit instructions; the original user prompt and mask stay unchanged. Uncertain or unavailable inference falls back to the existing object description and prompt. The preview is used only for recognition, not as an image-generation reference.
 
@@ -106,8 +106,8 @@ For the first Master, Base is the sole geometry/camera authority; attached refer
 ### API key and security
 
 - Application login uses verified Supabase sessions and invitation membership. Local auto-login is explicitly enabled with `npm run dev:local` and is blocked on Vercel. The BYOK Remove-key control disconnects only the OpenAI key; it does not sign out of the application.
-- OpenAI API key entry uses a masked input. **Remember on this browser** stores an account-scoped AES-GCM envelope in IndexedDB with a nonextractable Web Crypto key, so refresh reconnects automatically. Uncheck it for tab-only use; Remove key deletes the saved credential. Keys never enter server storage, cookies, `localStorage`, analytics, GitHub or project files. Browser encryption does not isolate a key from scripts running on the same origin.
-- On each AI action, the browser sends the key in the HTTPS POST body to the mozAI same-origin serverless function. That function checks the request origin, validates the key's format, and forwards it to OpenAI. The app never embeds or shares an API key in its source code.
+- OpenAI API key entry uses a masked input. The verified account stores an AES-256-GCM encrypted credential server-side, bound to account and environment. Remove key deletes the saved credential. API keys are not included in project files or analytics.
+- On each AI action, the same-origin server verifies the application session and retrieves the saved credential server-side before forwarding the request to OpenAI. The browser does not resend the API key for each generation.
 - This is **BYOK**: every user uses their own API key and is responsible for their OpenAI API charges. Check actual API billing and any account-specific credit benefits in OpenAI; the mozAI demo balance is independent.
 - A valid OpenAI key alone cannot access AI endpoints: the server also requires a verified Supabase session and active invitation membership. Admin endpoints additionally require a database admin role. **Only enter your API key in a deployment you trust.**
 - AI endpoints: `/api/ai/master`, `/api/ai/edit`, `/api/ai/harmonize`, `/api/ai/classify`, `/api/ai/option-name`, `/api/ai/connection`. Application sessions use `/api/session`; usage uses `/api/credits`. The old shared admin password implementation is no longer used.
@@ -155,7 +155,7 @@ For an isolated browser regression check, inject `tests/mask-worker-fixture.js` 
 
 - Click **Save project** to download a versioned, lossless JSON-based `.moz` file. It includes Base, working Master, original uploads, source layers, Groups, Option names/prompts, saved selections, moved/skewed masks, current draft selection, Undo/Redo, queued image files, Master Versions and editable Harmonize history.
 - Click **Open project** to restore a previously saved file and resume editing. Imported images are decoded and validated before the current project is replaced. Files over **300 MB** are rejected; large multi-version projects may create correspondingly large files.
-- Save/Open is local and does not require an AI API request. **OpenAI API keys are never written into project files**; remembered browser keys reconnect after refresh, while tab-only keys require reconnection.
+- Save/Open is local and does not require an AI API request. **OpenAI API keys are never written into project files**; the saved account credential reconnects after sign-in.
 - Use **Save image** for a single PNG, or **Save project** for an editable `.moz` file. Older `.mosaic` files remain readable.
 
 ## UX notes (November 2026)
@@ -240,3 +240,7 @@ position words, word order, and common plurals are normalized (for example,
 Manual groups and explicitly ungrouped objects are respected; **Group similar**
 can collect remaining matching names again. Branding is shared through
 `brand-theme.css` and the scalable pink/violet logo in `assets/mosaic-logo.svg`.
+
+### Core optimization diagnostics
+
+See [Core optimization rollout](docs/core-optimization.md) for compatibility guarantees, local performance instrumentation and the staged engineering plan.

@@ -34,6 +34,7 @@
   // Several Material Options may share one immutable canvas. Backing up the
   // same object multiple times would waste IndexedDB as well as RAM.
   let savedCanvasKeys=new WeakMap();
+  const decoding=new Map(); // In-flight decode shared across callers.
   const hydratedKeys=new Map(); // Disk key -> weak canvas reference, no RAM pin.
 
   const hasCanvas = value => !!value && typeof value.toBlob === 'function' &&
@@ -177,14 +178,27 @@
     }
     const key=target[marker(field)];
     if(!key) throw Error('This image has no working-project asset.');
-    const record=await read(key);
-    if(!validAsset(record))
-      throw Error('A working-project image is missing. Open an intact .moz backup.');
-    // Reuse the same decoded pixels for all Options with a shared asset key.
-    const reused=hydratedKeys.get(key)?.deref?.();
-    const canvas=reused||await decode(record.blob);
-    if(typeof WeakRef==='function')hydratedKeys.set(key,new WeakRef(canvas));
-    savedCanvasKeys.set(canvas,{key});
+    const epoch=projectEpoch;
+    let pending=decoding.get(key);
+    if(!pending){
+      pending=(async()=>{
+        const record=await read(key);
+        if(!validAsset(record))throw Error('A working-project image is missing. Open an intact .moz backup.');
+        const canvas=hydratedKeys.get(key)?.deref?.()||await decode(record.blob);
+        if(epoch===projectEpoch){
+          if(typeof WeakRef==='function')hydratedKeys.set(key,new WeakRef(canvas));
+          savedCanvasKeys.set(canvas,{key});
+        }
+        return canvas;
+      })();
+      decoding.set(key,pending);
+    }
+    let canvas;
+    try{canvas=await pending;}finally{if(decoding.get(key)===pending)decoding.delete(key);}
+    if(epoch!==projectEpoch||target[marker(field)]!==key) {
+      if(hasCanvas(target[field]))return target[field];
+      throw Error('The workspace changed while loading this image.');
+    }
     // A newer image may have arrived while the disk version was decoding.
     if(!hasCanvas(target[field])){
       target[field]=canvas;
@@ -223,15 +237,29 @@
       if(source) await ensure(source,'canvas');
     }
   }
-  async function fillRegistry(registry) {
+  async function fillRegistry(registry,{binary=false}={}) {
     for(const item of registry) {
       if(item.data !== null || !item.diskKey) continue;
       const record=await read(item.diskKey);
       if(!validAsset(record))
         throw Error('A working-project image is missing; cannot create a complete .moz backup.');
-      item.data=await dataURI(record.blob);
+      if(binary)item.blob=record.blob;
+      else item.data=await dataURI(record.blob);
       delete item.diskKey;
     }
+  }
+  // Staging never mutates the currently open project. If import fails, the
+  // caller removes only these newly written blobs.
+  async function stageBlob(blob){
+    if(!cacheAvailable||!initialized||!blob||bytes+blob.size>MAX_BYTES)return null;
+    const id=workspaceId+':'+crypto.randomUUID();
+    bytes+=blob.size;
+    try{await write({id,workspaceId,blob,size:blob.size,createdAt:Date.now()});return id;}
+    catch(error){bytes=Math.max(0,bytes-blob.size);throw error;}
+  }
+  async function releaseStaged(id){
+    const record=await read(id);if(!belongs(record))return;
+    await remove(id);bytes=Math.max(0,bytes-record.size);
   }
   function invalidateSource(id) {
     core.releaseSourceTexture?.(id);
@@ -305,7 +333,7 @@
       const records=await list();
       for(const record of records)
         if(belongs(record)) {await remove(record.id);bytes=Math.max(0,bytes-record.size);}
-      savedCanvasKeys=new WeakMap();hydratedCanvas=new WeakMap();hydratedKeys.clear();
+      savedCanvasKeys=new WeakMap();hydratedCanvas=new WeakMap();hydratedKeys.clear();decoding.clear();
     } finally {blocked=Math.max(0,blocked-1);}
   }
   const stats=()=>({ready:initialized,bytes,maxBytes:MAX_BYTES,available:cacheAvailable});
@@ -321,7 +349,7 @@
       throttle('IndexedDB cache unavailable: '+String(error?.message||error));
     }
   }
-  window.MosaicDiskCache={ensure,hydrateArchive,fillRegistry,pause,sweep,schedule,
+  window.MosaicDiskCache={ensure,hydrateArchive,fillRegistry,pause,sweep,schedule,stageBlob,releaseStaged,
     clearWorkspace,stats};
   window.addEventListener('mosaic:projectloaded',()=>{projectEpoch++;schedule();});
   window.addEventListener('mosaic:projectreset',()=>{projectEpoch++;schedule();});

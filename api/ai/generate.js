@@ -25,6 +25,8 @@ module.exports = async function handler(req, res) {
   if(operation==='benchmark-object-map')return require('../../lib/ai-benchmark-handler')(req,res);
   if (!await guard(req, res, 'POST') || !await loadApiKey(req, res)) return;
   try {
+    if(!req.body.base&&req.body.baseImageHandle&&(operation==='master'||!require('../../lib/base-image-reference').verifyHandle(req,req.body.baseImageHandle)))
+      return send(res,409,{error:'Base reference expired. Resubmit the original Base.',code:'BASE_REFERENCE_REQUIRED'});
     return send(res, 200, await trackGeneration(req, operation, () =>
       generate(req, operation === 'edit', operation === 'master' ? 'master' : undefined)
     ));
@@ -32,7 +34,7 @@ module.exports = async function handler(req, res) {
     const fallback = operation === 'edit' ? 'AI edit failed'
       : operation === 'harmonize' ? 'Harmonization failed'
       : 'Master generation failed';
-    return send(res, error.status || 400, { error: error.message || fallback });
+    return send(res, error.status || 400, { error: error.message || fallback, ...(error.code ? {code:error.code} : {}) });
   }
 };
 

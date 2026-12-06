@@ -412,6 +412,21 @@ function resizedFrame(source,w,h){
   o.drawImage(source,0,0,w,h);
   return out.toDataURL('image/jpeg',.94);
 }
+// Base is immutable; source editing replaces state.reference with a new canvas.
+ // Cache only that stable asset, never a mutable composition or draft.
+const baseFrameCache=new WeakMap();
+function encodedBaseFrame(source,w,h){
+  if(source!==state.reference)return resizedFrame(source,w,h);
+  let frames=baseFrameCache.get(source);
+  if(!frames){frames=new Map();baseFrameCache.set(source,frames);}
+  const key=w+'x'+h;
+  if(frames.has(key))return frames.get(key);
+  const encoded=resizedFrame(source,w,h);
+  // Bound derived encodings only, not project options or history.
+  if(frames.size>=6)frames.delete(frames.keys().next().value);
+  frames.set(key,encoded);
+  return encoded;
+}
 function transparentEditMask(source,w,h){
   const out=makeCanvas(w,h),m=out.getContext('2d');
   m.fillStyle='#fff';m.fillRect(0,0,w,h);
@@ -425,13 +440,15 @@ function annotationNotes(targetId){
   return regions.map(p=>({color:p.color,prompt:p.prompt,active:p.id===targetId}));
 }
 function encodeRequest(prompt,patch=null,masterSource=null,extraReferences=[],markupSource=null){
+  const diagnostic=window.MozAIPerformance?.start();
+  try{
   const collage=masterSource||currentComposite();
   for(const maxSize of [1350,1120,900]){
     const scale=Math.min(1,maxSize/Math.max(canvas.width,canvas.height));
     const w=Math.max(128,Math.round(canvas.width*scale)),h=Math.max(128,Math.round(canvas.height*scale));
     const payload={collage:resizedFrame(collage,w,h),quality:patch?premium.settings.regionQuality:premium.settings.harmonizeQuality,
       projectPrompt:premium.projectPrompt,prompt,regions:annotationNotes(patch?.id),references:patch?.referenceImages||extraReferences};
-    payload.base=resizedFrame(state.reference||premium.initialMaster||state.master,w,h);
+    payload.base=encodedBaseFrame(state.reference||premium.initialMaster||state.master,w,h);
     if(markupSource)payload.markup=resizedFrame(markupSource,w,h);
     if(patch){
       payload.mask=transparentEditMask(core.fullPatchMask(patch),w,h);
@@ -439,6 +456,7 @@ function encodeRequest(prompt,patch=null,masterSource=null,extraReferences=[],ma
     if(JSON.stringify(payload).length<3550000)return payload;
   }
   throw Error('Image is too large for the server. Try a smaller Base image.');
+  }finally{window.MozAIPerformance?.end('full-encode',diagnostic);}
 }
 function regionalCropWindow(mask,createObject=false){
   const bounds=core.exactMaskBoundingBox(mask);
@@ -468,6 +486,8 @@ function cropFrame(source,window,w,h,mask=false){
   return frame.toDataURL(mask?'image/png':'image/jpeg',mask?undefined:.94);
 }
 function encodeRegionalCrop(patch){
+  const diagnostic=window.MozAIPerformance?.start();
+  try{
   const visualMask=cloneCanvas(core.displayedPatchMask(patch));
   const group=state.groups.find(group=>group.id===patch.groupId||group.patchIds.includes(patch.id));
   const targets=patch.objectMapParts?.length?patch.objectMapParts.map(part=>({
@@ -498,13 +518,14 @@ function encodeRegionalCrop(patch){
     };
     {
       const baseScale=Math.min(1,maxDimension/Math.max(base.width,base.height));
-      payload.base=resizedFrame(base,Math.max(128,Math.round(base.width*baseScale)),Math.max(128,Math.round(base.height*baseScale)));
+      payload.base=encodedBaseFrame(base,Math.max(128,Math.round(base.width*baseScale)),Math.max(128,Math.round(base.height*baseScale)));
     }
     if(JSON.stringify(payload).length<3550000)return {payload,region,visibleMask:visualMask,collage,
       contextImage:editContextPreview(collage,visualMask,region),
       selectedObjects:patch.objectMapParts?.map(part=>part.label).slice(0,64)||[payload.targetObject].filter(Boolean)};
   }
   throw Error('Selection crop is too large. Try fewer reference images or a smaller Base.');
+  }finally{window.MozAIPerformance?.end('regional-encode',diagnostic);}
 }
 function editContextPreview(image,mask,region){
   const scale=Math.min(1,640/Math.max(region.w,region.h)),w=Math.max(1,Math.round(region.w*scale)),h=Math.max(1,Math.round(region.h*scale));
@@ -643,6 +664,11 @@ async function retryCreateCleanup(patchId){
     renderGroups();render();
   }
 }
+const semanticContextCache=window.MozAISemanticContext?.create();
+window.addEventListener?.('mosaic:projectloaded',()=>semanticContextCache?.clear());
+window.addEventListener?.('mosaic:projectreset',()=>semanticContextCache?.clear());
+window.addEventListener?.('mosaic:account',()=>semanticContextCache?.clear());
+window.addEventListener?.('mosaic:keyconnected',()=>semanticContextCache?.clear());
 async function generateRegion(patchId,regenerate=false){
   const patch=state.patches.get(patchId);
   if(!patch||patch.generating||(!regenerate&&!patch.awaitingResult))return;
@@ -687,9 +713,11 @@ async function generateRegion(patchId,regenerate=false){
       progress.update(24,patch.createObject?'Preparing scene-conditioned placement…':'Understanding the selected object…');
       if(!patch.createObject){
         try{
-          const context=await window.MosaicAuth.request('/api/ai/edit-context',{
-            image:capture.contextImage,prompt:payload.prompt,selectedObjects:capture.selectedObjects,usageOperationId
-          });
+          const input={image:capture.contextImage,prompt:payload.prompt,selectedObjects:capture.selectedObjects};
+          const actor=window.MosaicAccount?.current?.();
+          const scope=actor?.id&&state.reference?JSON.stringify([actor.id,state.selectionGeneration,state.localProjectId||null]):null;
+          const load=()=>window.MosaicAuth.request('/api/ai/edit-context',{...input,usageOperationId});
+          const context=semanticContextCache?await semanticContextCache.resolve(scope,input,load):await load();
           if(context.confidence>=.8&&typeof context.targetObject==='string'&&context.targetObject.trim()){
             payload.targetObject=context.targetObject.trim().slice(0,120);
           }
@@ -1505,7 +1533,7 @@ function encodeMasterRequest(prompt,referenceImages){
   for(const maxSize of [1280,1080,900]){
     const factor=Math.min(1,maxSize/Math.max(base.width,base.height));
     const w=Math.max(128,Math.round(base.width*factor)),h=Math.max(128,Math.round(base.height*factor));
-    const encoded=resizedFrame(base,w,h);
+    const encoded=encodedBaseFrame(base,w,h);
     const payload={base:encoded,collage:encoded,quality:'high',projectPrompt:prompt,prompt,references:referenceImages,regions:[]};
     if(JSON.stringify(payload).length<3550000)return payload;
   }

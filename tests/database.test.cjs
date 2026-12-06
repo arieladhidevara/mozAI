@@ -14,6 +14,8 @@ test('Phase 2 migration and invitation security in PostgreSQL',async t=>{
   const benchmarkMigration=await fs.readFile(path.resolve(__dirname,'../supabase/migrations/202611100001_benchmark_history.sql'),'utf8');
   await pg.exec(benchmarkMigration);await pg.exec(benchmarkMigration);
   await pg.exec(await fs.readFile(path.resolve(__dirname,'../supabase/migrations/202611140001_provider_usage.sql'),'utf8'));
+  const optimization=await fs.readFile(path.resolve(__dirname,'../supabase/core-optimization-rollout.sql'),'utf8');
+  await pg.exec(optimization);await pg.exec(optimization);
   const ids={admin:randomUUID(),first:randomUUID(),second:randomUUID(),unconfirmed:randomUUID()};
   for(const [name,id] of Object.entries(ids))await pg.query('insert into auth.users values($1,$2,$3)',[id,name+'@example.com',name==='unconfirmed'?null:new Date()]);
   const scalar=async(sql,args=[])=>Object.values((await pg.query(sql,args)).rows[0])[0];
@@ -76,6 +78,23 @@ test('Phase 2 migration and invitation security in PostgreSQL',async t=>{
     const overview=await scalar('select public.mosaic_admin_overview($1)',['production']);assert.equal(overview.exports,1);assert.equal(overview.projects,1);assert.equal(overview.total_tokens,null);
     const preview=await scalar('select public.mosaic_admin_overview($1)',['preview']);assert.equal(preview.exports,0);assert.equal(preview.projects,0);
     await assert.rejects(()=>pg.query('select public.mosaic_record_event($1,$2,$3,$4,$5)',[randomUUID(),ids.first,'production',project,'FAKE_EVENT']),/check constraint/);
+  });
+  await t.test('atomic admission is scoped, deduplicated and rate limited without altering old ledger',async()=>{
+    const project=await scalar('select id from public.mosaic_projects where user_id=$1 limit 1',[ids.first]);
+    const row={id:randomUUID(),user_id:ids.first,project_id:project,environment:'production',operation:'edit',model:'test',quality:'medium',preserve_original_geometry:true,status:'pending',created_at:new Date().toISOString()};
+    const reserve=record=>scalar('select public.mosaic_reserve_generation_v2($1,$2,$3)',[JSON.stringify(record),1,0]);
+    assert.equal(await reserve({...row,user_id:ids.second}),'denied');
+    assert.equal(await reserve(row),'reserved');
+    assert.equal(await reserve(row),'duplicate');
+    assert.equal(await reserve({...row,id:randomUUID()}),'busy');
+    const totals=await scalar('select public.mosaic_usage_totals_v2($1,$2,$3)',['production',ids.first,project]);
+    assert.equal(totals.pending,1);assert.equal(totals.estimated_cost_usd,null);
+    for(const role of ['anon','authenticated']){
+      await pg.exec('set role '+role);
+      try{await assert.rejects(()=>pg.query("select public.mosaic_usage_totals_v2('production')"),/permission denied/);}
+      finally{await pg.exec('reset role');}
+    }
+    await pg.query('delete from public.mosaic_generations where id=$1',[row.id]);
   });
   await t.test('benchmark token metadata is private, scoped and excludes image bytes',async()=>{
     const run=randomUUID();

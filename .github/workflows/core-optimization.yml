@@ -1,0 +1,36 @@
+name: Core regression tests
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --ignore-scripts
+      - run: npm test
+  browser-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npm install --prefix "$RUNNER_TEMP/mozai-browser" --no-audit --no-fund playwright@1.56.1
+      - run: "$RUNNER_TEMP/mozai-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Start isolated local editor and validate browser workflows
+        shell: bash
+        run: |
+          NODE_ENV=development MOSAIC_DEV_AUTH=true PORT=8765 NODE_OPTIONS="--require ./tests/mock-openai.cjs" node local-server.js > "$RUNNER_TEMP/mozai-server.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true; cat "$RUNNER_TEMP/mozai-server.log"' EXIT
+          for i in {1..30}; do curl -fsS http://127.0.0.1:8765/ >/dev/null && break; sleep 1; done
+          NODE_PATH="$RUNNER_TEMP/mozai-browser/node_modules" node tests/core-browser-smoke.cjs

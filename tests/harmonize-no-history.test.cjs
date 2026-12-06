@@ -36,7 +36,7 @@ function setup(){
     alignGeneratedToLockedMask:({generated})=>({image:generated,aligned:false,status:'locked-mask'}),
     window:{MosaicObjectMap:{imageReady:()=>{throw Error('Object Map should not run')}}}});
   vm.runInContext(section(source,'async function apply(', '// A manually Created selection'),env);
-  return {env,state,groups,oldMaster,generated,renderCount:()=>renders};
+  return {env,state,groups,oldMaster,generated,core,renderCount:()=>renders};
 }
 test('Harmonize keeps cropped object Options without modifying the original Base',async()=>{
   const {env,state,groups,generated,oldMaster}=setup();
@@ -72,4 +72,22 @@ test('Harmonize no longer copies archive graphs or serializes historical images'
   assert.doesNotMatch(saved,/root:premium\.root|expanded:premium\.expanded|previewNode:premium\.previewNode/);
   assert.doesNotMatch(saved,/masterVersions:/);
   assert.doesNotMatch(section(project,'function projectState()','async function encodeQueue('),/'sceneVersionHistory'/);
+});
+
+test('failure during preparation leaves all prior Options and counters unchanged',async()=>{
+  const {env,state,groups,generated,core}=setup();
+  const original=core.compactOptionSource;let calls=0;
+  core.compactOptionSource=(...args)=>{if(++calls===3)throw Error('injected crop failure');return original(...args);};
+  await assert.rejects(()=>env.apply(generated,{type:'harmonize'}),/injected crop failure/);
+  assert.equal(state.sources.size,0);assert.equal(state.patches.size,0);
+  assert.equal(groups[0].patchIds.length,0);assert.equal(groups[1].patchIds.length,0);
+  assert.equal(state.sceneVersionCounters.harmonize,undefined);
+});
+test('failure during commit rolls back all new Options',async()=>{
+  const {env,state,groups,generated,core}=setup();
+  core.refreshGroupFootprint=()=>{throw Error('injected commit failure');};
+  await assert.rejects(()=>env.apply(generated,{type:'harmonize'}),/injected commit failure/);
+  assert.equal(state.sources.size,0);assert.equal(state.patches.size,0);
+  assert.equal(groups[0].patchIds.length,0);assert.equal(groups[1].patchIds.length,0);
+  assert.equal(state.sceneVersionCounters.harmonize,undefined);
 });
