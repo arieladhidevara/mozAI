@@ -69,7 +69,7 @@ async function promptForKeyAtEntry(){
 async function ensure(){
   if(!await window.MosaicAccount.ensure())return false;
   if(await restore())return true;
-  window.MosaicCore?.toast('Connect your OpenAI key in your profile or the top bar.');
+  window.MosaicCore?.toast('Connect your OpenAI key in your profile.');
   return false;
 }
 // Session-only opaque reference; never save it into .moz projects or persistent browser storage.
