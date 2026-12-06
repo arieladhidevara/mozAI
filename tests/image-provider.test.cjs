@@ -136,11 +136,12 @@ test('image generation request contract',async t=>{
     }),true);
     assert.match(sent.prompt,/MATERIAL EDIT CONTRACT/);
     assert.match(sent.prompt,/The mask alone identifies the edit location/);
-    assert.match(sent.prompt,/A floor, pavement or other solid surface must remain a solid surface/);
+    assert.match(sent.prompt,/Preserve the selected object type, physical function, continuous surface and boundaries/);
     assert.match(sent.prompt,/apply it consistently across the entire selected surface including all parts touching image edges/);
     assert.match(sent.prompt,/Replace the selected floor with light gray concrete/);
     assert.doesNotMatch(sent.prompt,/Reflective pavement close to water|Create a reflecting pool|Previous dark water option/);
-    assert.match(sent.prompt,/preserve actual water surfaces/);
+    assert.match(sent.prompt,/Never reinterpret a surface appearance, lighting effect, ambiguous visual feature, or image boundary as a different physical object/);
+    assert.doesNotMatch(sent.prompt,/\b(?:pool|pond|water)\b/i);
     assert.deepEqual(sent.mask,{image_url:mask});
   });
   await t.test('material semantic isolation does not alter Create, Shape or Remove prompts',async()=>{
