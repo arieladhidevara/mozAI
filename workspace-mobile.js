@@ -123,6 +123,16 @@ const toolRow=$('tools'),rightControls=toolRow?.querySelector('.toolbar-right');
 const selectionModes=toolRow?.querySelector('.selection-modes');
 const brushContext=toolRow?.querySelector('.brush-context');
 const viewportCanvas=$('viewport'),areaForm=$('quickAreaPromptForm');
+const areaSubmit=areaForm?.querySelector('.quick-generate');
+const areaSubmitDesktopText=areaSubmit?.textContent||'Generate';
+const chatForm=$('compositionChatForm'),chatThread=$('copilotThread');
+function syncMobileComposerMode(){
+  const mode=areaForm.classList.contains('hidden')?'full':'area';
+  if(editPane.dataset.composer!==mode){
+    editPane.dataset.composer=mode;
+    editPane.scrollTop=0;
+  }
+}
 const sourcePanel=$('sourceEditorPanel'),sources=$('inspectorPanel')?.querySelector('.sources-panel');
 const settings=$('advancedSettings'),settingsFooter=$('harmonizeSidebarBtn')?.closest('.inspector-bottom');
 const geometryReview=$('geometryReviewBar'),processing=$('processing'),toastMessage=$('toast');
@@ -186,7 +196,7 @@ function syncAssistantContext(){
   const hasSelected=Boolean(s?.draftGroupId||s?.selectionGeometry||s?.objectSelectionParts?.length);
   if(hasSelected&&areaForm.classList.contains('hidden')&&current==='ai')
     window.MosaicCore?.showQuickPrompt?.(undefined,true,false);
-  editPane.dataset.composer=areaForm.classList.contains('hidden')?'full':'area';
+  syncMobileComposerMode();
 }
 const contextNote=document.createElement('div');
 contextNote.id='mobileAssistantContext';
@@ -196,9 +206,16 @@ contextNote.textContent='Editing entire image';
 editPane.append(contextNote);
 function mountMobileNodes(){
   if(!mobile.matches){
+    if(areaSubmit)areaSubmit.textContent=areaSubmitDesktopText;
+    if(chatThread&&chatForm)chat.insertBefore(chatThread,chatForm);
     restoreDesktopNodes();
     return;
   }
+  if(areaSubmit){
+    areaSubmit.textContent='↑';
+    areaSubmit.setAttribute('aria-label','Generate edit');
+  }
+  if(chatForm&&chatThread)chatForm.after(chatThread);
   if(mainPanel){
     mainPanel.append(mobileStatus);
     if(maskHud)mobileStatus.prepend(maskHud);
@@ -222,7 +239,7 @@ activate('groups');
 syncAssistantContext();
 const areaWatch=new MutationObserver(()=>{
   if(!mobile.matches)return;
-  editPane.dataset.composer=areaForm.classList.contains('hidden')?'full':'area';
+  syncMobileComposerMode();
   const group=window.MosaicCore?.state?.groups?.find(g=>g.id===window.MosaicCore?.state?.draftGroupId);
   contextNote.textContent=areaForm.classList.contains('hidden')?'Editing entire image':(group?.name||'Selected object');
 });
