@@ -241,6 +241,86 @@ function showProject(host,data){
   if(data.truncated)host.append(element('p','Only the first 1,000 generation records are shown.','usage-note'));
   host.append(element('p','Images and prompts remain in the user browser or saved .moz files, not admin analytics. Only metadata is available.','usage-note'));
 }
+function actualBillingCard(host){
+  const panel=element('section',undefined,'admin-chart');
+  const heading=element('div',undefined,'chart-heading'),period=element('select');
+  period.setAttribute('aria-label','Actual billing period');
+  for(const [value,label] of [['1','Today (UTC)'],['7','Last 7 days'],['30','Last 30 days']]){
+    const option=element('option',label);option.value=value;period.append(option);
+  }
+  period.value='7';heading.append(element('h3','Actual OpenAI billing'),period);
+  const amount=element('strong','—','admin-average-cost'),note=element('p','','usage-note');
+  panel.append(heading,amount,note);host.append(panel);
+  let version=0;
+  async function refresh(){
+    const ticket=++version;amount.textContent='—';note.textContent='Retrieving provider billing…';
+    try{
+      const response=await account.request('/api/admin?view=actual-billing&days='+period.value);
+      if(ticket!==version)return;
+      const b=response.data;
+      if(b?.status==='available'){
+        amount.textContent='
+  const version=++loading,content=$('adminContent');content.replaceChildren(element('p','Loading...'));$('adminError').textContent='';$('adminPages').hidden=true;
+  try{
+    if(view==='benchmark'){
+      content.replaceChildren();$('adminTitle').textContent='Object ID Lab';
+      $('adminEnvironment').textContent='Admin-only image model benchmark · user-paid API calls';
+      window.MosaicBenchmark.render(content);more=false;return;
+    }
+    const url='/api/admin?view='+(['overview','users','projects'].includes(view)?'analytics':view)+'&page='+page+((view==='user'||view==='project')?'&id='+encodeURIComponent(detailId||''):'');
+    const result=await account.request(url);if(version!==loading)return;
+    content.replaceChildren();$('adminTitle').textContent=titles[view];$('adminEnvironment').textContent='Environment: '+result.environment+' · All-time recorded usage';$('adminUpdated').textContent='Updated '+new Date().toLocaleTimeString();
+    document.querySelectorAll('#adminNav [data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===(view==='user'?'users':view==='project'?'projects':view)));
+    if(result.data.migration_required)content.append(element('p','Tool tracking is not enabled on this deployment yet. Existing generation history and costs remain available; tool counts include only stored events.','usage-note admin-tracking-note'));
+    if(result.data.truncated)content.append(element('p','This view includes a limited history. Totals may be incomplete.','usage-note'));
+    if(view==='user'){showUser(content,result.data);more=false;
+    }else if(view==='project'){showProject(content,result.data);more=false;
+    }else if(view==='overview'){
+      const s=result.data.summary;
+      actualBillingCard(content);
+      scopeHeadline(content,s);
+      const context=element('div',undefined,'admin-context-strip');context.append(element('span',prettyNumber(s.users)+' registered users'),element('span',prettyNumber(s.projects)+' projects'),element('span',prettyNumber(s.exports)+' exports'),element('span',s.unknown_cost_records+' unpriced calls'));content.append(context);
+      averageCards(content,result.data.averages);usageCharts(content,s,result.data.daily);
+      const usersHeading=element('div',undefined,'admin-section-title'),allUsers=element('button','View all users →','btn btn-outline compact');allUsers.onclick=()=>{view='users';page=1;void load()};usersHeading.append(element('h3','Top users by known cost'),allUsers);content.append(usersHeading);
+      const rows=[...result.data.users].sort((a,b)=>(b.estimated_cost_usd??-1)-(a.estimated_cost_usd??-1)).slice(0,8);
+      const list=element('div',undefined,'admin-user-summary');
+      for(const user of rows){const item=element('button',undefined,'admin-user-row');item.type='button';item.append(element('strong',user.email),element('span',prettyNumber(user.total_tokens)+' tokens · '+user.masking+' masks · '+user.projects+' projects'),element('b',costSummary(user)));item.onclick=()=>{view='user';detailId=user.id;page=1;void load()};list.append(item)}content.append(list);diagnostics(content,s);
+    }else if(view==='projects'){
+      scopeHeadline(content,result.data.summary);content.append(element('h3','Project directory'));
+      searchableTable(content,projectRows(result.data.projects||[],true),{placeholder:'Search project ID or user…',sorts:projectSorts,initialSort:'modified'});
+      if(result.data.project_list_truncated)content.append(element('p','Showing the 500 most recently active projects.','usage-note'));
+    }else if(view==='users'){
+      scopeHeadline(content,result.data.summary);content.append(element('h3','User directory'));
+      searchableTable(content,userRows(result.data.users),{placeholder:'Search email…',sorts:userSorts,initialSort:'cost'});
+      more=false;
+    }else{
+      if(view==='invitations')invitationForm(content);
+      if(view==='generations')content.append(element('p','Estimated user-paid OpenAI API cost (BYOK). Costs are estimated from reported image and text token usage at current standard rates. Missing usage stays unknown. API keys, images, and prompts are never stored in analytics.','usage-note'));
+      table(content,view==='generations'?result.data.rows.map(usageRow):result.data.rows);more=result.data.hasMore;$('adminPages').hidden=false;$('adminPrevious').disabled=page===1;$('adminNext').disabled=!more;$('adminPage').textContent='Page '+page;
+    }
+  }catch(error){if(version!==loading)return;content.replaceChildren();$('adminError').textContent=error.message}
+}
+$('adminNav').onclick=event=>{const button=event.target.closest('[data-view]');if(!button)return;view=button.dataset.view;detailId=null;page=1;document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b===button));void load()};
+$('adminRefresh').onclick=()=>void load();$('adminPrevious').onclick=()=>{if(page>1){page--;void load()}};$('adminNext').onclick=()=>{if(more){page++;void load()}};
+$('resetLocalData').onclick=async()=>{
+  if(!confirm('Reset only local development records? Saved .moz files are preserved.'))return;
+  try{await account.request('/api/admin',{method:'POST',body:{action:'reset'}});await load()}catch(error){$('adminError').textContent=error.message}
+};
+async function openAdmin(){
+  const user=account.current();if(!user)return;
+  if(user.role!=='admin'){$('adminContent').replaceChildren();$('adminError').textContent='Administrator access is required.';return}
+  $('localDataControls').hidden=user.auth!=='development';void load();
+}
+window.addEventListener('mosaic:account',()=>void openAdmin());void account.ready().then(openAdmin);
++Number(b.total_usd).toFixed(5);
+        note.textContent='OpenAI reported charges for the configured dedicated project and API key only. UTC billing days · retrieved '+localTime(b.retrieved_at)+'. Recent charges may not be posted yet. Not a total for all BYOK users; per-operation costs below remain estimates.';
+      }else if(b?.status==='not_configured'){
+        note.textContent='Not connected. Configure the server-side OpenAI admin key, dedicated billing project ID and API key ID.';
+      }else note.textContent='Provider billing unavailable. No estimate is substituted for actual cost.';
+    }catch{if(ticket===version)note.textContent='Provider billing unavailable. Retry using Refresh.'}
+  }
+  period.onchange=()=>void refresh();void refresh();
+}
 async function load(){
   const version=++loading,content=$('adminContent');content.replaceChildren(element('p','Loading...'));$('adminError').textContent='';$('adminPages').hidden=true;
   try{
