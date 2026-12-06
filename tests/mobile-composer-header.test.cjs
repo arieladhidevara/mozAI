@@ -118,3 +118,16 @@ test('mobile assistant, upload and groups use simplified layouts',()=>{
   assert.doesNotMatch(read('project-recovery.js'),/Previous session available · Load project to restore/);
   assert.match(read('account.js'),/aiSettings\.textContent='OpenAI API key'/);
 });
+
+test('mobile assistant matches selection composer position and uses real arrow',()=>{
+  const polish=read('mobile-layout-polish.css');
+  assert.match(mobile,/areaSubmit\.textContent='↑'/);
+  assert.match(mobile,/areaSubmit\.textContent=areaSubmitDesktopText/);
+  assert.match(mobile,/chatForm\.after\(chatThread\)/);
+  assert.match(mobile,/chat\.insertBefore\(chatThread,chatForm\)/);
+  assert.match(polish,/\.copilot-empty,\s*#inspectorPanel #mobileEditPane \.copilot-context,/);
+  assert.match(polish,/\.copilot-thread:not\(:has\(>\.copilot-message,>#copilotGenerationProgress\)\)/);
+  assert.match(polish,/#compositionChatForm>\.chat-prompt-row,\s*#inspectorPanel #mobileEditPane #quickAreaPromptForm>\.prompt-input-row\{\s*flex:0 0 68px!important;height:68px!important;min-height:68px!important/);
+  assert.match(polish,/\.quick-generate::after\{display:none!important;content:none!important\}/);
+  assert.match(mobile,/editPane\.scrollTop=0/);
+});
