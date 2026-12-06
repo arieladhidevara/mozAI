@@ -466,7 +466,24 @@ function regionalCropWindow(mask,createObject=false){
   const y=Math.max(0,Math.floor(bounds.y-context));
   const right=Math.min(canvas.width,Math.ceil(bounds.x+bounds.w+context));
   const bottom=Math.min(canvas.height,Math.ceil(bounds.y+bounds.h+context));
-  return {x,y,w:Math.max(1,right-x),h:Math.max(1,bottom-y)};
+  const region={x,y,w:Math.max(1,right-x),h:Math.max(1,bottom-y)};
+  // Create retains its separate foreground placement framing. Existing-object
+  // edits use more real scene context when the crop is a very narrow strip.
+  return createObject?region:balanceRegionalCrop(region,canvas.width,canvas.height);
+}
+function balanceRegionalCrop(region,imageWidth,imageHeight){
+  const maxAspect=2;
+  const out={...region};
+  // Expand only the short axis. Never invent pixels, shrink the existing crop,
+  // or modify the selection alpha. At image edges shift the window inward.
+  if(region.w>region.h*maxAspect){
+    out.h=Math.min(imageHeight,Math.ceil(region.w/maxAspect));
+    out.y=Math.max(0,Math.min(imageHeight-out.h,Math.floor(region.y-(out.h-region.h)/2)));
+  }else if(region.h>region.w*maxAspect){
+    out.w=Math.min(imageWidth,Math.ceil(region.h/maxAspect));
+    out.x=Math.max(0,Math.min(imageWidth-out.w,Math.floor(region.x-(out.w-region.w)/2)));
+  }
+  return out;
 }
 function cropFrame(source,window,w,h,mask=false){
   const frame=makeCanvas(w,h),context=frame.getContext('2d');
