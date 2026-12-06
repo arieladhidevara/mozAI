@@ -58,3 +58,37 @@ test('top-bar Image AI text is removed but encrypted-key management remains keyb
   assert.match(auth,/button\.innerHTML=/);
   assert.match(auth,/button\.setAttribute\('aria-label',button\.title\)/);
 });
+
+test('mobile layout keeps progress in flow and preserves desktop mounts',()=>{
+  const polish=read('mobile-layout-polish.css');
+  assert.ok(header.indexOf('mobile-layout-polish.css')>header.indexOf('materials.css'));
+  assert.match(mobile,/mainPanel\.append\(mobileStatus\)/);
+  assert.match(mobile,/mobileStatus\.prepend\(maskHud\)/);
+  assert.match(mobile,/maskHud,addGroup,autoCreate,mobileStatus\]\.map\(restorePoint\)/);
+  assert.match(polish,/#mobileStatus\{\s*position:static!important/);
+  assert.match(polish,/--moz-mobile-panel-height:clamp\(280px,40svh,360px\)/);
+  assert.match(polish,/data-mobile-tab=groups\]>\.inspector-bar\{display:none!important\}/);
+  assert.match(mobile,/groupSearch\.append\(autoCreate\)/);
+  assert.match(mobile,/groupSearch\.append\(addGroup\)/);
+});
+test('mobile toolbar defaults closed, supports vertical swipe and accessible tap',()=>{
+  const polish=read('mobile-layout-polish.css');
+  assert.match(mobile,/let toolbarOpen=false/);
+  assert.match(mobile,/setToolbarOpen\(dy>0\)/);
+  assert.match(mobile,/setToolbarOpen\(!toolbarOpen\)/);
+  assert.match(mobile,/aria-expanded/);
+  assert.match(polish,/html:not\(\.moz-mobile-tools-open\).*#tools\{display:none!important\}/);
+});
+test('material rows snap vertically and touch sphere center matches drop point',()=>{
+  const polish=read('mobile-layout-polish.css'),materials=read('materials.js');
+  assert.match(polish,/scroll-snap-type:y mandatory/);
+  assert.match(polish,/nth-child\(3n\+1\)/);
+  assert.match(polish,/scroll-snap-stop:always/);
+  assert.match(polish,/width:32px!important;height:32px!important/);
+  const fn=materials.match(/function materialDragPoint\(e,touch=false\)\{[\s\S]*?\n\}/)[0];
+  const dragPoint=new Function(fn+';return materialDragPoint')();
+  assert.deepEqual(dragPoint({clientX:120,clientY:200},true),{x:108,y:161});
+  assert.deepEqual(dragPoint({clientX:120,clientY:200}),{x:120,y:200});
+  assert.match(materials,/completeDrop\(pointerTarget\(e,p.touch\)\)/);
+  assert.match(materials,/updateDrag\(pointerTarget\(e,p.touch\)\)/);
+});
