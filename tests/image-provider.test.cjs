@@ -96,8 +96,8 @@ test('image generation request contract',async t=>{
     await generate(request({context,targetObject:'Door',crop:{x:200,y:100,width:256,height:256,imageWidth:1000,imageHeight:700},references:[reference]}),true);
     assert.deepEqual(sent.images,[{image_url:collage},{image_url:base},{image_url:context},{image_url:reference}]);
     assert.deepEqual(sent.mask,{image_url:mask});
-    assert.match(sent.prompt,/selected object is described as: Door/);
-    assert.match(sent.prompt,/RESOLVED EDIT TARGET \(scene context\): Door/);
+    assert.doesNotMatch(sent.prompt,/selected object is described as:|RESOLVED EDIT TARGET/);
+    assert.match(sent.prompt,/The mask alone identifies the edit location/);
     assert.match(sent.prompt,/transparent part of the input mask means EDIT HERE/);
     assert.match(sent.prompt,/preserve its leaf, frame, opening, handle/);
     assert.match(sent.prompt,/Image 3 is the FULL CURRENT COMPOSITION/);
@@ -126,6 +126,32 @@ test('image generation request contract',async t=>{
     assert.doesNotMatch(sent.prompt,/may extend beyond the approximate/);
     assert.match(sent.prompt,/Match the new object to the real scene perspective/);
     assert.doesNotMatch(sent.prompt,/MATERIAL \/ APPEARANCE GEOMETRY LOCK/);
+  });
+  await t.test('material edits do not leak mistaken labels or earlier material history',async()=>{
+    await generate(request({
+      targetObject:'Reflective pavement close to water',
+      prompt:'Replace the selected floor with light gray concrete',
+      projectPrompt:'Create a reflecting pool',
+      regions:[{color:'#ff0000',prompt:'Previous dark water option',active:true}]
+    }),true);
+    assert.match(sent.prompt,/MATERIAL EDIT CONTRACT/);
+    assert.match(sent.prompt,/The mask alone identifies the edit location/);
+    assert.match(sent.prompt,/A floor, pavement or other solid surface must remain a solid surface/);
+    assert.match(sent.prompt,/apply it consistently across the entire selected surface including all parts touching image edges/);
+    assert.match(sent.prompt,/Replace the selected floor with light gray concrete/);
+    assert.doesNotMatch(sent.prompt,/Reflective pavement close to water|Create a reflecting pool|Previous dark water option/);
+    assert.match(sent.prompt,/preserve actual water surfaces/);
+    assert.deepEqual(sent.mask,{image_url:mask});
+  });
+  await t.test('material semantic isolation does not alter Create, Shape or Remove prompts',async()=>{
+    for(const editIntent of ['shape','remove']){
+      await generate(request({editIntent,targetObject:'Existing chair',prompt:'Modify selected chair'}),true);
+      assert.doesNotMatch(sent.prompt,/MATERIAL EDIT CONTRACT/);
+      assert.match(sent.prompt,/Existing chair/);
+    }
+    await generate(request({createObject:true,prompt:'Create a reflecting pool'}),true);
+    assert.doesNotMatch(sent.prompt,/MATERIAL EDIT CONTRACT/);
+    assert.match(sent.prompt,/Create a reflecting pool/);
   });
   await t.test('Create transparency does not affect full-image or regular regional edits',async()=>{
     await generate(request({createObject:true}),false);
