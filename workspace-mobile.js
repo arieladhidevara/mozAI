@@ -127,10 +127,46 @@ const sourcePanel=$('sourceEditorPanel'),sources=$('inspectorPanel')?.querySelec
 const settings=$('advancedSettings'),settingsFooter=$('harmonizeSidebarBtn')?.closest('.inspector-bottom');
 const geometryReview=$('geometryReviewBar'),processing=$('processing'),toastMessage=$('toast');
 const beforeButton=$('beforeBtn'),fitButton=$('zoomValue');
+const mainPanel=toolRow?.closest('.main-panel'),maskHud=$('maskProgressHud');
+const groupSearch=$('groupSearch')?.closest('.group-search');
+const autoCreate=$('autoCreateGroupsBtn'),addGroup=$('addRegionBtn');
+const toolbarHandle=document.createElement('button');
+toolbarHandle.type='button';toolbarHandle.id='mobileToolbarHandle';
+toolbarHandle.setAttribute('aria-controls','tools');
+toolbarHandle.setAttribute('aria-label','Show editing tools');
+toolbarHandle.setAttribute('aria-expanded','false');
+toolbarHandle.innerHTML='<span aria-hidden="true"></span>';
+toolRow?.before(toolbarHandle);
+let toolbarOpen=false,toolbarSwipe=null,suppressToolbarClick=false;
+function setToolbarOpen(open){
+  toolbarOpen=Boolean(open&&mobile.matches);
+  document.documentElement.classList.toggle('moz-mobile-tools-open',toolbarOpen);
+  toolbarHandle.setAttribute('aria-expanded',String(toolbarOpen));
+  toolbarHandle.setAttribute('aria-label',toolbarOpen?'Hide editing tools':'Show editing tools');
+}
+toolbarHandle.addEventListener('pointerdown',event=>{
+  if(!mobile.matches||event.isPrimary===false)return;
+  toolbarSwipe={id:event.pointerId,x:event.clientX,y:event.clientY};suppressToolbarClick=false;
+  try{toolbarHandle.setPointerCapture(event.pointerId)}catch{}
+});
+toolbarHandle.addEventListener('pointerup',event=>{
+  if(toolbarSwipe?.id!==event.pointerId)return;
+  const dx=event.clientX-toolbarSwipe.x,dy=event.clientY-toolbarSwipe.y;
+  toolbarSwipe=null;
+  if(Math.abs(dy)>18&&Math.abs(dy)>Math.abs(dx)){
+    suppressToolbarClick=true;setToolbarOpen(dy>0);
+  }
+});
+toolbarHandle.addEventListener('pointercancel',()=>{toolbarSwipe=null;suppressToolbarClick=false});
+toolbarHandle.addEventListener('click',()=>{
+  if(suppressToolbarClick){suppressToolbarClick=false;return}
+  setToolbarOpen(!toolbarOpen);
+});
+mobile.addEventListener('change',()=>setToolbarOpen(false));
 function restorePoint(node){return node?{node,parent:node.parentElement,next:node.nextSibling}:null;}
 const restoreNodes=[toolRow,rightControls,selectionModes,brushContext,areaForm,
   sourcePanel,sources,settings,settingsFooter,geometryReview,processing,toastMessage,
-  beforeButton,fitButton].map(restorePoint).filter(Boolean);
+  beforeButton,fitButton,maskHud,addGroup,autoCreate,mobileStatus].map(restorePoint).filter(Boolean);
 function restoreDesktopNodes(){
   for(const item of restoreNodes){
     const {node,parent,next}=item;
@@ -162,6 +198,14 @@ function mountMobileNodes(){
   if(!mobile.matches){
     restoreDesktopNodes();
     return;
+  }
+  if(mainPanel){
+    mainPanel.append(mobileStatus);
+    if(maskHud)mobileStatus.prepend(maskHud);
+  }
+  if(groupSearch){
+    if(autoCreate)groupSearch.append(autoCreate);
+    if(addGroup)groupSearch.append(addGroup);
   }
   if(areaForm)editPane.insertBefore(areaForm,chat);
   if(geometryReview)editPane.append(geometryReview);
@@ -204,7 +248,7 @@ window.addEventListener('resize',updateVisibleHeight);
 mobile.addEventListener('change',updateVisibleHeight);
 updateVisibleHeight();
 window.MosaicMobile={activate,active:()=>current,isMobile:()=>mobile.matches,
-  openTools:()=>{if(mobile.matches)$('tools')?.scrollIntoView?.({block:'nearest'})},
+  openTools:()=>{if(mobile.matches)setToolbarOpen(true)},
   openGroups:()=>activate('groups'),openMaterials:()=>activate('materials'),openAI:()=>activate('ai'),expand:()=>{}};
 
 const groupList=$('groupList');

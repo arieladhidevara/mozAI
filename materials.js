@@ -114,9 +114,9 @@ document.addEventListener('pointermove',e=>{
   const p=activePointer;if(!p||p.id!==e.pointerId)return;
   if(!p.started){
     if(Math.hypot(e.clientX-p.x,e.clientY-p.y)<4)return;
-    p.started=true;startDrag(p.asset);makeGhost(p.img);document.body.classList.add('material-dragging');
+    p.started=true;startDrag(p.asset);makeGhost(p.img,p.touch);document.body.classList.add('material-dragging');
   }
-  e.preventDefault();e.stopImmediatePropagation();moveGhost(e,p.touch);updateDrag(pointerTarget(e));
+  e.preventDefault();e.stopImmediatePropagation();moveGhost(e,p.touch);updateDrag(pointerTarget(e,p.touch));
 },{capture:true,passive:false});
 function endMaterialPointer(e,cancel=false){
   const p=activePointer;if(!p||p.id!==e.pointerId)return;
@@ -129,7 +129,7 @@ function endMaterialPointer(e,cancel=false){
     if(Math.hypot(e.clientX-p.x,e.clientY-p.y)<4&&p.tile.contains(pointerTarget(e).target))void showMaterialPreview(p.asset);
     return;
   }
-  void completeDrop(pointerTarget(e));
+  void completeDrop(pointerTarget(e,p.touch));
 }
 document.addEventListener('pointerup',e=>endMaterialPointer(e),true);
 document.addEventListener('pointercancel',e=>endMaterialPointer(e,true),true);
@@ -177,18 +177,29 @@ async function load(more){
 }
 $('materialSearch').addEventListener('input',()=>{requestVersion++;clearTimeout(searchTimer);searchTimer=setTimeout(()=>{ $('materialLoadMore').textContent='Load more';delete $('materialLoadMore').dataset.retry;void load(false)},250)});
 $('materialLoadMore').addEventListener('click',()=>{const b=$('materialLoadMore');const retry=b.dataset.retry;delete b.dataset.retry;b.textContent='Load more';void load(retry?offset>0:true)});
-function makeGhost(img){
+function makeGhost(img,touch=false){
   ghost=document.createElement('img');ghost.alt='';ghost.draggable=false;
-  ghost.className='material-drag-ghost';ghost.src=img.currentSrc||img.src;
+  ghost.className='material-drag-ghost'+(touch?' material-drag-ghost-touch':'');ghost.src=img.currentSrc||img.src;
   document.body.append(ghost);return ghost;
 }
-function moveGhost(e,touch=false){if(ghost){ghost.style.left=(e.clientX-24)+'px';ghost.style.top=(e.clientY-(touch?54:24))+'px';}}
+// Keep touch hit-testing at the center of the smaller sphere, not beneath the finger.
+function materialDragPoint(e,touch=false){
+  return {x:e.clientX-(touch?12:0),y:e.clientY-(touch?39:0)};
+}
+function moveGhost(e,touch=false){
+  if(!ghost)return;
+  const p=materialDragPoint(e,touch),radius=touch?16:24;
+  ghost.style.left=(p.x-radius)+'px';ghost.style.top=(p.y-radius)+'px';
+}
 function startDrag(asset){
   clearDrag();drag=asset;previewImage=new Image();const current=previewImage;
   current.onload=()=>{if(previewImage===current&&drag===asset)drawHover()};
   void resolveFlat(asset).then(item=>{if(drag===asset&&previewImage===current)current.src=imagePath(item.reference)}).catch(()=>{});
 }
-function pointerTarget(e){return {target:document.elementFromPoint(e.clientX,e.clientY)||document.body,clientX:e.clientX,clientY:e.clientY};}
+function pointerTarget(e,touch=false){
+  const p=materialDragPoint(e,touch);
+  return {target:document.elementFromPoint(p.x,p.y)||document.body,clientX:p.x,clientY:p.y};
+}
 function clearPreview(){hover=null;preview.classList.add('hidden');if(preview.width)preview.getContext('2d').clearRect(0,0,preview.width,preview.height);}
 function setPrompt(form){if(promptTarget===form)return;promptTarget?.classList.remove('material-drop-target');promptTarget=form;promptTarget?.classList.add('material-drop-target');}
 function clearDrag(){drag=null;previewImage=null;ghost?.remove();ghost=null;document.body.classList.remove('material-dragging');clearPreview();setPrompt(null);}

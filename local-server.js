@@ -69,6 +69,7 @@ const publicFiles = new Set([
   'app.js',
   'materials.js',
   'materials.css',
+  'mobile-layout-polish.css',
   'sidebar-render-state.mjs',
   'mask-geometry.js',
   'mask-feather.js',
