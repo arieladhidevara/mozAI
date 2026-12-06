@@ -279,7 +279,7 @@
       // Absence of recovery in one tab must not delete an active tab's disk assets.
       if ((record?.blob||record?.manifest) && !hasProject()) {
         pendingRecovery = record;
-        setStatus('Previous session available · Load project to restore');
+        setStatus('');
       } else {
         setStatus('Auto-recovery · Every 2 min · 24h');
       }
