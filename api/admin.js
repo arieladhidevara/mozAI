@@ -8,6 +8,13 @@ module.exports=async function(req,res){
       const params=new URL(req.url,'http://server.invalid').searchParams,page=Number(params.get('page')||1);
       if(!Number.isInteger(page)||page<1||page>10000)return send(res,400,{error:'Invalid page.'});
       const view=params.get('view')||'overview';
+      if(view==='actual-billing'){
+        // Keep the production organization billing secret out of local/dev admin accounts.
+        if(req.account.environment!=='production')return send(res,200,{data:{status:'not_configured'}});
+        const days=Number(params.get('days')||7);
+        if(![1,7,30].includes(days))return send(res,400,{error:'Invalid billing period.'});
+        return send(res,200,{data:await require('../lib/actual-billing').actualBilling(days)});
+      }
       if(view==='user'||view==='project')return send(res,200,{
         environment:req.account.environment,data:await store.adminDetail(req.account,view,params.get('id'))
       });
