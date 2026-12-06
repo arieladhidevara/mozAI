@@ -87,8 +87,34 @@ test('material rows snap vertically and touch sphere center matches drop point',
   assert.match(polish,/width:32px!important;height:32px!important/);
   const fn=materials.match(/function materialDragPoint\(e,touch=false\)\{[\s\S]*?\n\}/)[0];
   const dragPoint=new Function(fn+';return materialDragPoint')();
-  assert.deepEqual(dragPoint({clientX:120,clientY:200},true),{x:108,y:161});
+  assert.deepEqual(dragPoint({clientX:120,clientY:200},true),{x:108,y:136});
   assert.deepEqual(dragPoint({clientX:120,clientY:200}),{x:120,y:200});
   assert.match(materials,/completeDrop\(pointerTarget\(e,p.touch\)\)/);
   assert.match(materials,/updateDrag\(pointerTarget\(e,p.touch\)\)/);
+});
+
+test('mobile material pickup waits for hold, permits scroll and restores source',()=>{
+  const materials=read('materials.js'),polish=read('mobile-layout-polish.css');
+  assert.match(materials,/MATERIAL_HOLD_MS=650/);
+  assert.match(materials,/hold\.timer=setTimeout/);
+  assert.match(materials,/Math\.hypot\(t\.clientX-h\.x,t\.clientY-h\.y\)>9\)cancelTouchHold/);
+  assert.match(materials,/b\.classList\.add\('material-picked-up'\)/);
+  assert.match(materials,/heldTile\?\.classList\.remove\('material-picked-up'\)/);
+  assert.match(materials,/completeDrop\(pointerTarget\(t,true\)\)/);
+  assert.match(materials,/touchcancel/);
+  assert.match(polish,/material-tile\.material-picked-up img\{\s*transform:scale\(\.32\);opacity:0/);
+  assert.match(polish,/touch-action:pan-y!important/);
+});
+test('mobile assistant, upload and groups use simplified layouts',()=>{
+  const polish=read('mobile-layout-polish.css');
+  assert.match(polish,/#mobileAssistantContext\{display:none!important\}/);
+  assert.match(polish,/#quickAreaPromptForm #quickPromptMorePanel\{\s*position:static!important;inset:auto!important;order:9!important/);
+  assert.match(polish,/grid-template-columns:minmax\(0,1fr\) 40px 40px!important/);
+  assert.match(polish,/#addRegionBtn\{display:none!important\}/);
+  assert.match(polish,/#aiAccountTools\{display:none!important\}/);
+  assert.match(polish,/#welcome>#welcomeTitle,#welcome>#welcomeDescription/);
+  assert.match(polish,/width:92px!important;min-width:92px!important;height:74px!important/);
+  assert.match(header,/id="saveCompactProjectBtn" type="button"><svg/);
+  assert.doesNotMatch(read('project-recovery.js'),/Previous session available · Load project to restore/);
+  assert.match(read('account.js'),/aiSettings\.textContent='OpenAI API key'/);
 });
