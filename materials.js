@@ -97,7 +97,7 @@ function tile(asset){
   b.addEventListener('dragstart',e=>{e.preventDefault();e.stopImmediatePropagation()});
   b.addEventListener('contextmenu',e=>{if(e.target.closest('.material-touch-handle')||e.target===img)e.preventDefault()});
   b.addEventListener('pointerdown',e=>{
-    if(e.pointerType==='touch'||e.isPrimary===false||e.pointerType==='mouse'&&e.button!==0||activePointer||touchHold)return;
+    if((e.pointerType==='touch'&&window.matchMedia('(max-width:850px)').matches)||e.isPrimary===false||e.pointerType==='mouse'&&e.button!==0||activePointer||touchHold)return;
     // Touching a thumbnail or its handle drags; the name and gaps still scroll.
     if(e.pointerType!=='mouse'&&e.target===label)return;
     e.preventDefault();e.stopPropagation();
@@ -106,7 +106,7 @@ function tile(asset){
   });
   // Allow native scrolling until a stationary touch has held the swatch.
   b.addEventListener('touchstart',e=>{
-    if(e.touches.length!==1||activePointer||touchHold||e.target===label)return;
+    if(!window.matchMedia('(max-width:850px)').matches||e.touches.length!==1||activePointer||touchHold||e.target===label)return;
     const t=e.changedTouches[0];
     const hold={id:t.identifier,x:t.clientX,y:t.clientY,tile:b,asset,img,started:false,timer:null};
     touchHold=hold;
