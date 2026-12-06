@@ -1,0 +1,90 @@
+/* Mobile-only refinement. Loaded after editor theme and materials styles so
+   the existing desktop workspace and event handlers stay unchanged. */
+#mobileToolbarHandle{display:none}
+@media(max-width:850px){
+  :root,html.moz-sheet-expanded,html.moz-keyboard-open,html.moz-keyboard-open.moz-sheet-expanded{
+    --moz-mobile-panel-height:clamp(280px,40svh,360px)!important;
+  }
+  .workspace>.main-panel>#mobileToolbarHandle{
+    display:grid!important;place-items:center;order:-1;flex:0 0 24px;
+    min-height:24px;width:100%;padding:0;border:0;border-bottom:1px solid #ffffff12;
+    background:#111113;color:inherit;touch-action:none;
+  }
+  #mobileToolbarHandle>span{display:block;width:36px;height:4px;border-radius:99px;background:#a9a5b0}
+  #mobileToolbarHandle[aria-expanded=true]>span{background:#c4a5ed}
+  #mobileToolbarHandle:focus-visible{outline:2px solid #bd92ef;outline-offset:-2px}
+  html:not(.moz-mobile-tools-open) .workspace>.main-panel>#tools{display:none!important}
+  html.moz-mobile-tools-open .workspace>.main-panel>#tools{order:0!important}
+  .workspace>.main-panel>.canvas-viewport{order:1!important}
+  /* The status strip is a normal flex child, never layered on top of the
+     canvas, toolbar, material tiles, or group controls. */
+  .workspace>.main-panel>#mobileStatus{
+    position:static!important;order:2!important;flex:0 0 auto!important;
+    display:flex;flex-direction:column;min-height:36px;max-height:none!important;
+    width:100%;overflow:visible!important;box-sizing:border-box;
+    background:#111113;border-top:1px solid #ffffff10;pointer-events:none;
+  }
+  #mobileStatus #maskProgressHud:not(.hidden){
+    position:static!important;inset:auto!important;transform:none!important;
+    width:100%!important;max-width:none!important;min-width:0;
+    padding:5px 10px!important;margin:0!important;border:0!important;border-radius:0!important;
+    box-shadow:none!important;background:transparent!important;line-height:1.2;
+  }
+  #mobileStatus .mask-progress-title{gap:5px;font-size:11px}
+  #mobileStatus .mask-progress-title strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #mobileStatus .mask-progress-spinner{font-size:12px}
+  #mobileStatus .mask-progress-detail{display:none}
+  #mobileStatus .mask-progress-track{height:3px;margin-top:4px}
+  #mobileStatus .processing:not(.hidden),#mobileStatus .toast:not(.hidden){
+    position:static!important;inset:auto!important;transform:none!important;
+    box-shadow:none!important;width:100%!important;max-width:none!important;
+    margin:0!important;min-height:0!important;
+  }
+  #inspectorPanel[data-mobile-tab=groups]>.inspector-bar{display:none!important}
+  #inspectorPanel #groupsPanel>.group-search{
+    display:grid;grid-template-columns:minmax(0,1fr) auto auto;
+    align-items:center;gap:5px;padding:7px 10px 5px;
+  }
+  #inspectorPanel #groupSearch{height:38px;min-width:0;font-size:16px}
+  #inspectorPanel #groupSearchStatus{grid-column:1/-1;grid-row:2;margin:0}
+  #inspectorPanel #groupsPanel>.group-search #autoCreateGroupsBtn,
+  #inspectorPanel #groupsPanel>.group-search #addRegionBtn{
+    width:38px!important;min-width:38px!important;height:38px!important;min-height:38px!important;
+    margin:0;padding:0!important;
+  }
+  #inspectorPanel #groupsPanel>.group-search #autoCreateGroupsBtn{font-size:0!important}
+  #inspectorPanel #groupsPanel>.group-search #autoCreateGroupsBtn::before{content:'✦';font-size:17px}
+  #inspectorPanel #groupsPanel>.group-search #addRegionBtn{font-size:19px!important}
+  #inspectorPanel #materialsPanel .material-search{
+    display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;
+    gap:5px;padding-bottom:6px;flex:none;
+  }
+  #inspectorPanel #materialsPanel .material-search>small{display:none}
+  #inspectorPanel #materialsPanel #materialSearch{min-width:0;height:38px}
+  #inspectorPanel #materialsPanel #importMaterialsBtn{
+    align-self:center;min-height:38px;white-space:nowrap;margin:0;
+  }
+  #inspectorPanel #materialsPanel .material-scroll{
+    scroll-snap-type:y mandatory;scroll-padding-block:4px;
+    overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch;
+    touch-action:pan-y;padding:0 0 8px;
+  }
+  #inspectorPanel #materialsPanel .material-grid{
+    grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 8px;
+  }
+  #inspectorPanel #materialsPanel .material-grid>.material-tile:nth-child(3n+1){
+    scroll-snap-align:start;scroll-snap-stop:always;
+  }
+  #inspectorPanel #materialsPanel .material-grid>.material-tile img{max-width:92px}
+  #inspectorPanel #materialsPanel #materialLoadMore:not(.hidden),
+  #inspectorPanel #materialsPanel .material-credit{scroll-snap-align:end}
+}
+@media(max-width:850px) and (max-height:520px){
+  :root,html.moz-sheet-expanded,html.moz-keyboard-open,html.moz-keyboard-open.moz-sheet-expanded{
+    --moz-mobile-panel-height:min(225px,49svh)!important;
+  }
+  #inspectorPanel #materialsPanel .material-grid>.material-tile img{max-width:62px}
+}
+body>img.material-drag-ghost.material-drag-ghost-touch{
+  width:32px!important;height:32px!important;
+}
