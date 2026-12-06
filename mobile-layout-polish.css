@@ -88,3 +88,177 @@
 body>img.material-drag-ghost.material-drag-ghost-touch{
   width:32px!important;height:32px!important;
 }
+
+/* Second pass: shared mobile component rhythm, no floating disclosure panels. */
+@media(max-width:850px){
+  #inspectorPanel .material-grid .material-tile,
+  #inspectorPanel .material-grid .material-tile img{touch-action:pan-y!important}
+  #inspectorPanel .material-grid .material-tile img{
+    transition:transform .18s ease,opacity .18s ease;
+    transform-origin:center;
+  }
+  #inspectorPanel .material-grid .material-tile.material-picked-up img{
+    transform:scale(.32);opacity:0;
+  }
+  #inspectorPanel .material-grid .material-tile.material-picked-up>span{opacity:0}
+  #inspectorPanel #groupsPanel>.group-search{
+    grid-template-columns:minmax(0,1fr) auto;
+  }
+  #inspectorPanel #addRegionBtn{display:none!important}
+  #inspectorPanel #groupSearch,#inspectorPanel #materialSearch{
+    height:40px!important;border:1px solid #ffffff24!important;border-radius:9px!important;
+    background:#111113!important;color:#eee!important;padding:8px 10px!important;
+    font:400 16px/1.3 system-ui!important;
+  }
+  #inspectorPanel[data-mobile-tab=groups] #groupList{
+    display:flex!important;flex-direction:column!important;align-items:stretch!important;
+    overflow-y:auto!important;overflow-x:hidden!important;scroll-snap-type:none!important;
+    gap:8px!important;padding:5px 10px 12px!important;
+  }
+  #inspectorPanel #groupList>.object-category{
+    flex:0 0 auto!important;width:100%!important;max-height:none!important;
+    margin:0!important;padding:0!important;border:0!important;
+    overflow:visible!important;background:transparent!important;
+  }
+  #inspectorPanel #groupList .object-collection-heading{
+    background:transparent!important;border:0!important;border-bottom:1px solid #ffffff12!important;
+    border-radius:0!important;min-height:30px!important;
+  }
+  #inspectorPanel #groupList .object-category-head{
+    min-height:34px!important;padding:5px 3px!important;font-size:12px!important;
+  }
+  #inspectorPanel #groupList .object-category-items{
+    padding:4px 0!important;margin:0!important;border:0!important;
+  }
+  #inspectorPanel #groupList .region-group{
+    margin:4px 0!important;border-radius:10px!important;
+    background:#19191e!important;border:1px solid #ffffff14!important;
+  }
+  #inspectorPanel #groupList .region-group.object-expanded{
+    border-color:#a78bdc66!important;
+  }
+  #inspectorPanel #groupList .group-head{
+    min-height:86px!important;padding:6px!important;gap:10px!important;
+  }
+  #inspectorPanel #groupList .group-icon,
+  #inspectorPanel #groupList .group-icon:has(.group-cutout),
+  #inspectorPanel #groupList .group-cutout{
+    width:92px!important;min-width:92px!important;height:74px!important;
+    border-radius:7px!important;object-fit:contain!important;
+  }
+  #inspectorPanel #groupList .group-heading-copy .group-name{font-size:13px!important}
+  #inspectorPanel #groupList .group-options{
+    max-height:none!important;overflow:visible!important;padding:6px!important;gap:5px!important;
+  }
+  #inspectorPanel #groupList .variant-row{min-height:76px!important;padding:5px!important;gap:8px!important}
+  #inspectorPanel #groupList .group-options .option-image,
+  #inspectorPanel #groupList .group-options .option-cutout{
+    width:82px!important;min-width:82px!important;max-width:82px!important;
+    height:66px!important;max-height:66px!important;flex:0 0 82px!important;
+    object-fit:contain!important;
+  }
+  #inspectorPanel #groupList .group-pending-options{padding:4px 6px!important}
+  #inspectorPanel #groupList .empty-groups p{display:none!important}
+  #inspectorPanel[data-mobile-tab=ai]>#mobileEditPane{
+    width:100%!important;max-width:none!important;min-width:0!important;
+    padding:9px 10px 12px!important;gap:8px!important;overflow-y:auto!important;
+  }
+  #inspectorPanel #mobileAssistantContext{display:none!important}
+  #inspectorPanel #mobileEditPane>.composition-chat,
+  #inspectorPanel #mobileEditPane>#quickAreaPromptForm:not(.hidden),
+  #inspectorPanel #mobileEditPane>#quickAreaPromptForm.more-open:not(.hidden){
+    display:flex!important;flex-direction:column!important;width:100%!important;
+    max-width:100%!important;min-width:0!important;box-sizing:border-box!important;
+    padding:0!important;margin:0!important;gap:7px!important;
+    height:auto!important;max-height:none!important;overflow:visible!important;
+    background:transparent!important;border:0!important;box-shadow:none!important;
+  }
+  #inspectorPanel #mobileEditPane[data-composer=area]>.composition-chat,
+  #inspectorPanel #mobileEditPane[data-composer=full]>#quickAreaPromptForm,
+  #inspectorPanel #mobileEditPane>#quickAreaPromptForm.hidden{display:none!important}
+  #inspectorPanel #mobileEditPane .composition-chat{flex:1 1 auto!important;min-height:0!important}
+  #inspectorPanel #mobileEditPane .copilot-thread{flex:1 1 auto!important;min-height:0!important;overflow:auto!important}
+  #inspectorPanel #mobileEditPane .chat-prompt-row,
+  #inspectorPanel #mobileEditPane #quickAreaPromptForm .prompt-input-row{
+    display:grid!important;grid-template-columns:minmax(0,1fr) 40px 40px!important;
+    gap:6px!important;align-items:center!important;
+    width:100%!important;max-width:100%!important;min-width:0!important;
+    padding:6px!important;border:1px solid #ffffff24!important;border-radius:11px!important;
+    background:#111113!important;box-sizing:border-box!important;
+  }
+  #inspectorPanel #mobileEditPane #compositionChatPrompt,
+  #inspectorPanel #mobileEditPane #quickAreaPromptInput{
+    display:block!important;grid-column:1!important;grid-row:1!important;
+    min-width:0!important;width:100%!important;min-height:54px!important;height:54px!important;
+    max-height:90px!important;padding:8px 5px!important;margin:0!important;
+    font:400 16px/1.35 system-ui!important;background:transparent!important;
+    border:0!important;box-shadow:none!important;resize:none!important;
+  }
+  #inspectorPanel #mobileEditPane .prompt-add-reference,
+  #inspectorPanel #mobileEditPane #chatGenerate,
+  #inspectorPanel #mobileEditPane .quick-generate{
+    display:grid!important;place-items:center!important;
+    width:40px!important;min-width:40px!important;height:40px!important;min-height:40px!important;
+    padding:0!important;margin:0!important;border-radius:8px!important;line-height:1!important;
+  }
+  #inspectorPanel #mobileEditPane .prompt-add-reference{
+    grid-column:2!important;grid-row:1!important;font-size:21px!important;
+    color:#ccc4d4!important;background:#ffffff08!important;border:1px solid #ffffff20!important;
+  }
+  #inspectorPanel #mobileEditPane #chatGenerate,
+  #inspectorPanel #mobileEditPane .quick-generate{
+    grid-column:3!important;grid-row:1!important;font-size:0!important;
+    color:#f4eaff!important;background:#8c55c5!important;border:1px solid #b88fe9!important;
+  }
+  #inspectorPanel #mobileEditPane #chatGenerate::after,
+  #inspectorPanel #mobileEditPane .quick-generate::after{content:'↑';font-size:23px;line-height:1}
+  #inspectorPanel #mobileEditPane #quickAreaPromptForm #quickPromptMorePanel{
+    position:static!important;inset:auto!important;order:9!important;
+    width:100%!important;height:auto!important;max-height:none!important;min-width:0!important;
+    overflow:visible!important;box-sizing:border-box!important;padding:10px!important;
+    border:1px solid #ffffff1c!important;border-radius:9px!important;
+    background:#19191e!important;box-shadow:none!important;
+  }
+  #inspectorPanel #mobileEditPane #quickPromptMorePanel[hidden]{display:none!important}
+  #inspectorPanel #mobileEditPane .prompt-footer{order:8!important}
+  #inspectorPanel #mobileEditPane .quick-group-options{width:100%!important}
+  .workspace .main-panel>.canvas-corner-actions,
+  .workspace #beforeBtn,.workspace #zoomValue{display:none!important}
+  .topbar #aiAccountTools{display:none!important}
+  #projectMenu .header-menu-panel>button{
+    width:100%!important;min-height:44px!important;padding:9px 10px!important;
+    display:flex!important;align-items:center!important;gap:10px!important;
+    font:500 13px/1.3 system-ui!important;text-align:left!important;
+  }
+  #projectMenu .header-menu-panel>button>svg{
+    flex:0 0 16px!important;width:16px!important;height:16px!important;
+  }
+  #projectMenu .header-menu-panel>button>small{font:500 10px/1.3 system-ui!important;margin-left:auto}
+  #projectMenu #recoveryStatus{display:none!important}
+  #viewport>#welcome:not(.hidden){
+    width:100%!important;max-width:100%!important;min-height:0!important;
+    padding:10px 16px!important;margin:auto!important;justify-content:center!important;
+    align-self:center!important;transform:none!important;
+  }
+  #welcome>.welcome-label,#welcome>#welcomeTitle,#welcome>#welcomeDescription,
+  #welcome .welcome-steps,#welcomeStart>small,#welcomeStart>.start-drop-cta{display:none!important}
+  #welcome .welcome-drop-grid{
+    width:100%!important;max-width:280px!important;margin:0 auto!important;
+    grid-template-columns:minmax(0,1fr)!important;
+  }
+  #welcome #welcomeStart{
+    min-height:126px!important;height:min(150px,24svh)!important;
+    padding:14px!important;gap:8px!important;
+  }
+  #welcome #welcomeStart>strong{font-size:15px!important}
+  html.moz-keyboard-open #inspectorPanel[data-mobile-tab=ai]>#mobileEditPane{
+    padding:6px!important;gap:0!important;height:96px!important;max-height:96px!important;overflow:hidden!important;
+  }
+  html.moz-keyboard-open #inspectorPanel #mobileEditPane .copilot-thread,
+  html.moz-keyboard-open #inspectorPanel #mobileEditPane #quickPromptMorePanel,
+  html.moz-keyboard-open #inspectorPanel #mobileEditPane .quick-group-options,
+  html.moz-keyboard-open #inspectorPanel #mobileEditPane .prompt-footer{display:none!important}
+}
+@media(prefers-reduced-motion:reduce){
+  #inspectorPanel .material-grid .material-tile img{transition:none!important}
+}
